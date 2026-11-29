@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import models
 from app.database import get_db
+from app.services.auth import get_current_user
 from app.services.forecast import get_next_month_forecast
 
 router = APIRouter(prefix="/forecast", tags=["Forecast"])
@@ -43,12 +45,18 @@ class ForecastResponse(BaseModel):
 
 
 @router.get("/next-month", response_model=ForecastResponse)
-def next_month_forecast(db: Session = Depends(get_db)):
-    """Return next calendar month's sales forecast (cached in memory)."""
-    return get_next_month_forecast(db, force_retrain=False)
+def next_month_forecast(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Return next calendar month's sales forecast (cached in memory, per user)."""
+    return get_next_month_forecast(db, current_user.id, force_retrain=False)
 
 
 @router.post("/retrain", response_model=ForecastResponse)
-def retrain_forecast(db: Session = Depends(get_db)):
-    """Force retrain the forecast model on current sales data and return the updated forecast."""
-    return get_next_month_forecast(db, force_retrain=True)
+def retrain_forecast(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Force retrain the forecast model for this user and return the updated forecast."""
+    return get_next_month_forecast(db, current_user.id, force_retrain=True)

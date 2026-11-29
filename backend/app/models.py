@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
+    UniqueConstraint,
     false,
     func,
     text,
@@ -17,13 +18,30 @@ from sqlalchemy.orm import relationship
 from app.database import Base
 
 
+class User(Base):
+    """Registered shop owner / user account."""
+
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(Text, nullable=False)
+    shop_name = Column(Text, nullable=False)
+    email = Column(Text, nullable=False, unique=True, index=True)
+    password_hash = Column(Text, nullable=False)
+    created_at = Column(DateTime, server_default=func.current_timestamp())
+
+
 class Supplier(Base):
     """Supplier master record."""
 
     __tablename__ = "suppliers"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_suppliers_user_id_name"),
+    )
 
     id = Column(Integer, primary_key=True)
-    name = Column(Text, nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(Text, nullable=False)
     phone = Column(Text)
     city = Column(Text)
     gstin = Column(Text)
@@ -46,6 +64,7 @@ class Purchase(Base):
     )
 
     id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     purchase_date = Column(Date, nullable=False)
     bill_no = Column(Text)
@@ -103,6 +122,7 @@ class SalesEntry(Base):
     )
 
     id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     period_type = Column(Text, nullable=False)
     entry_date = Column(Date, nullable=False)
     total_sales = Column(Numeric, nullable=False)
@@ -149,6 +169,7 @@ class Expense(Base):
     __tablename__ = "expenses"
 
     id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     expense_date = Column(Date, nullable=False)
     category = Column(Text, nullable=False)
     amount = Column(Numeric, nullable=False)

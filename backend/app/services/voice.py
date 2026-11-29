@@ -347,9 +347,15 @@ def resolve_date_phrase(
 def match_supplier(
     spoken_name: Optional[str],
     db: Session,
+    user_id: int,
 ) -> tuple[Optional[int], Optional[str], bool, list[dict[str, Any]], Optional[str]]:
     """Fuzzy-match a spoken supplier name against existing suppliers using difflib."""
-    suppliers = db.query(models.Supplier).order_by(models.Supplier.name).all()
+    suppliers = (
+        db.query(models.Supplier)
+        .filter(models.Supplier.user_id == user_id)
+        .order_by(models.Supplier.name)
+        .all()
+    )
     if not spoken_name or not spoken_name.strip():
         return None, None, False, [], None
     if not suppliers:
@@ -545,7 +551,7 @@ def _clean_confidence_notes(notes: list[str]) -> list[str]:
     return cleaned
 
 
-def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
+def parse_voice_text(text: str, db: Session, user_id: int) -> dict[str, Any]:
     """Parse spoken/typed ledger text into a validated draft (not saved to DB)."""
     raw = _call_deepseek(text)
 
@@ -579,6 +585,7 @@ def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
         supplier_id, supplier_name, new_supplier, suggestions, sup_note = match_supplier(
             raw.get("supplier_name"),
             db,
+            user_id,
         )
         _append_unique(confidence_notes, sup_note)
 
@@ -722,15 +729,20 @@ def _get_groq_client() -> OpenAI:
     return OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, timeout=60.0)
 
 
-def _build_whisper_prompt(db: Session) -> str:
+def _build_whisper_prompt(db: Session, user_id: int) -> str:
     supplier_names = [
-        name for (name,) in db.query(models.Supplier.name).order_by(models.Supplier.name).all() if name
+        name
+        for (name,) in db.query(models.Supplier.name)
+        .filter(models.Supplier.user_id == user_id)
+        .order_by(models.Supplier.name)
+        .all()
+        if name
     ]
     terms = supplier_names + _WHISPER_COMMON_TERMS
     return ", ".join(terms)[:500]
 
 
-def transcribe_audio(file: UploadFile, db: Session) -> dict[str, Any]:
+def transcribe_audio(file: UploadFile, db: Session, user_id: int) -> dict[str, Any]:
     """Transcribe an uploaded audio file using Groq Whisper (whisper-large-v3-turbo)."""
     ext = Path(file.filename or "").suffix.lower()
     content_type = (file.content_type or "").split(";")[0].strip().lower()
@@ -753,7 +765,7 @@ def transcribe_audio(file: UploadFile, db: Session) -> dict[str, Any]:
         )
 
     client = _get_groq_client()
-    prompt = _build_whisper_prompt(db)
+    prompt = _build_whisper_prompt(db, user_id)
 
     audio_buffer = io.BytesIO(audio_bytes)
     audio_buffer.name = file.filename or "audio.webm"

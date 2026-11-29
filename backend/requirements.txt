@@ -7,3 +7,5 @@ python-dotenv
 python-multipart
 pandas
 prophet
+bcrypt
+PyJWT

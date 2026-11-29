@@ -23,5 +23,15 @@
 - [x] 1. Forecast backend: data prep, models, backtest, API
 - [x] 2. Forecast widget on dashboard
 
-## Phase 5: Phone/WhatsApp
+## Phase 5: Login/Auth
+- [x] 1. Backend auth + per-user data
+- [ ] 2. Frontend login + protected routes
+
+## Phase 6: Portfolio polish
+- [ ] README, screenshots, demo video, architecture diagram
+
+## Phase 7: Deployment
+- [ ] Postgres, HTTPS, live link
+
+## Phase 8: WhatsApp/Twilio voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

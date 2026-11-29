@@ -81,9 +81,10 @@ def get_summary(
     to_date: Optional[date],
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> dict:
     # --- Total Sales ---
-    sq = db.query(func.sum(SalesEntry.total_sales).label("ts"))
+    sq = db.query(func.sum(SalesEntry.total_sales).label("ts")).filter(SalesEntry.user_id == user_id)
     sq = _apply_date_filter(sq, SalesEntry.entry_date, from_date, to_date)
     total_sales = float(sq.scalar() or 0)
 
@@ -94,7 +95,7 @@ def get_summary(
         func.sum(SalesEntry.card_received).label("card"),
         func.sum(SalesEntry.credit_given).label("cg"),
         func.sum(SalesEntry.credit_collected).label("cc"),
-    )
+    ).filter(SalesEntry.user_id == user_id)
     for_split = _apply_date_filter(for_split, SalesEntry.entry_date, from_date, to_date)
     row = for_split.one()
     cash_total = float(row.cash or 0)
@@ -105,9 +106,13 @@ def get_summary(
     customer_dues = round(credit_given - credit_coll, 2)
 
     # --- Total Purchases (sum of item line totals + transport) ---
-    pq = db.query(
-        func.sum(_bill_total_expr()).label("items_total"),
-    ).join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+    pq = (
+        db.query(
+            func.sum(_bill_total_expr()).label("items_total"),
+        )
+        .join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id)
+    )
     pq = _apply_date_filter(pq, Purchase.purchase_date, from_date, to_date)
     if supplier_id is not None:
         pq = pq.filter(Purchase.supplier_id == supplier_id)
@@ -118,7 +123,7 @@ def get_summary(
     # Transport total (only include when not filtering down to a single item category)
     transport_total = 0.0
     if not category:
-        tq = db.query(func.sum(Purchase.transport_charge).label("tc"))
+        tq = db.query(func.sum(Purchase.transport_charge).label("tc")).filter(Purchase.user_id == user_id)
         tq = _apply_date_filter(tq, Purchase.purchase_date, from_date, to_date)
         if supplier_id is not None:
             tq = tq.filter(Purchase.supplier_id == supplier_id)
@@ -127,7 +132,7 @@ def get_summary(
     total_purchases = round(items_total + transport_total, 2)
 
     # --- Total Expenses ---
-    eq = db.query(func.sum(Expense.amount).label("exp"))
+    eq = db.query(func.sum(Expense.amount).label("exp")).filter(Expense.user_id == user_id)
     eq = _apply_date_filter(eq, Expense.expense_date, from_date, to_date)
     total_expenses = float(eq.scalar() or 0)
 
@@ -157,6 +162,7 @@ def get_compare(
     to_date: Optional[date],
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> dict:
     eff_to = to_date or date.today()
     eff_from = from_date or eff_to.replace(day=1)
@@ -165,8 +171,12 @@ def get_compare(
     prev_to = eff_from - timedelta(days=1)
     prev_from = prev_to - timedelta(days=span_days - 1)
 
-    current = get_summary(db, eff_from, eff_to, supplier_id=supplier_id, category=category)
-    previous = get_summary(db, prev_from, prev_to, supplier_id=supplier_id, category=category)
+    current = get_summary(
+        db, eff_from, eff_to, supplier_id=supplier_id, category=category, user_id=user_id
+    )
+    previous = get_summary(
+        db, prev_from, prev_to, supplier_id=supplier_id, category=category, user_id=user_id
+    )
 
     keys = [
         "total_sales",
@@ -205,8 +215,9 @@ def get_sales_trend(
     from_date: Optional[date],
     to_date: Optional[date],
     group: str,  # "day" | "week" | "month"
+    user_id: int = 0,
 ) -> list[dict]:
-    q = db.query(SalesEntry.entry_date, SalesEntry.total_sales)
+    q = db.query(SalesEntry.entry_date, SalesEntry.total_sales).filter(SalesEntry.user_id == user_id)
     q = _apply_date_filter(q, SalesEntry.entry_date, from_date, to_date)
     rows = q.order_by(SalesEntry.entry_date).all()
 
@@ -244,6 +255,7 @@ def get_top_suppliers(
     limit: int,
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> list[dict]:
     items_q = (
         db.query(
@@ -251,6 +263,7 @@ def get_top_suppliers(
             func.sum(_bill_total_expr()).label("items_total"),
         )
         .join(PurchaseItem, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id)
     )
     items_q = _apply_date_filter(items_q, Purchase.purchase_date, from_date, to_date)
     if supplier_id is not None:
@@ -262,9 +275,12 @@ def get_top_suppliers(
 
     transport_by_sup: dict[int, float] = {}
     if not category:
-        tq = db.query(
-            Purchase.supplier_id,
-            func.sum(Purchase.transport_charge).label("transport_total"),
+        tq = (
+            db.query(
+                Purchase.supplier_id,
+                func.sum(Purchase.transport_charge).label("transport_total"),
+            )
+            .filter(Purchase.user_id == user_id)
         )
         tq = _apply_date_filter(tq, Purchase.purchase_date, from_date, to_date)
         if supplier_id is not None:
@@ -273,7 +289,10 @@ def get_top_suppliers(
         for sid, t_amt in tq.all():
             transport_by_sup[sid] = float(t_amt or 0)
 
-    supplier_map = {s.id: s.name for s in db.query(Supplier.id, Supplier.name).all()}
+    supplier_map = {
+        s.id: s.name
+        for s in db.query(Supplier.id, Supplier.name).filter(Supplier.user_id == user_id).all()
+    }
 
     result = []
     for sid, items_total in item_rows:
@@ -299,6 +318,7 @@ def get_top_items(
     limit: int,
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> dict:
     q = (
         db.query(
@@ -308,6 +328,7 @@ def get_top_items(
             func.sum(PurchaseItem.quantity).label("total_qty"),
         )
         .join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id)
     )
     q = _apply_date_filter(q, Purchase.purchase_date, from_date, to_date)
     if supplier_id is not None:
@@ -348,12 +369,13 @@ def get_supplier_dues(
     db: Session,
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> list[dict]:
     """
     Per supplier:
       opening_balance + sum(bill_total) - sum(amount_paid)
     """
-    sq = db.query(Supplier)
+    sq = db.query(Supplier).filter(Supplier.user_id == user_id)
     if supplier_id is not None:
         sq = sq.filter(Supplier.id == supplier_id)
     if category:
@@ -361,6 +383,7 @@ def get_supplier_dues(
         sup_ids_with_cat = (
             db.query(Purchase.supplier_id)
             .join(PurchaseItem, PurchaseItem.purchase_id == Purchase.id)
+            .filter(Purchase.user_id == user_id)
             .filter(func.lower(PurchaseItem.category) == cat_lower)
             .distinct()
         )
@@ -370,12 +393,16 @@ def get_supplier_dues(
 
     result = []
     for sup in suppliers:
-        purch_rows = db.query(
-            Purchase.id,
-            Purchase.payment_status,
-            Purchase.amount_paid,
-            Purchase.transport_charge,
-        ).filter(Purchase.supplier_id == sup.id).all()
+        purch_rows = (
+            db.query(
+                Purchase.id,
+                Purchase.payment_status,
+                Purchase.amount_paid,
+                Purchase.transport_charge,
+            )
+            .filter(Purchase.supplier_id == sup.id, Purchase.user_id == user_id)
+            .all()
+        )
 
         total_billed = 0.0
         total_paid = 0.0
@@ -412,6 +439,7 @@ def get_expense_breakdown(
     db: Session,
     from_date: Optional[date],
     to_date: Optional[date],
+    user_id: int = 0,
 ) -> list[dict]:
     q = (
         db.query(
@@ -419,6 +447,7 @@ def get_expense_breakdown(
             func.sum(Expense.amount).label("total"),
             func.count(Expense.id).label("count"),
         )
+        .filter(Expense.user_id == user_id)
     )
     q = _apply_date_filter(q, Expense.expense_date, from_date, to_date)
     q = q.group_by(Expense.category).order_by(func.sum(Expense.amount).desc())
@@ -437,10 +466,12 @@ def get_expense_breakdown(
 # GET /dashboard/item-price-history & item names
 # ---------------------------------------------------------------------------
 
-def get_purchased_item_names(db: Session) -> list[str]:
+def get_purchased_item_names(db: Session, user_id: int = 0) -> list[str]:
     """Return sorted distinct item names from all purchase items."""
     rows = (
         db.query(PurchaseItem.item_name)
+        .join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id)
         .distinct()
         .order_by(PurchaseItem.item_name)
         .all()
@@ -448,7 +479,7 @@ def get_purchased_item_names(db: Session) -> list[str]:
     return [r[0] for r in rows if r[0]]
 
 
-def get_item_price_history(db: Session, item_name: str) -> list[dict]:
+def get_item_price_history(db: Session, item_name: str, user_id: int = 0) -> list[dict]:
     """
     Returns all purchase rows for the given item_name ordered by date,
     so the frontend can plot price_per_unit over time, by supplier.
@@ -463,11 +494,15 @@ def get_item_price_history(db: Session, item_name: str) -> list[dict]:
             PurchaseItem.unit,
         )
         .join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id)
         .filter(func.lower(PurchaseItem.item_name) == item_name.lower().strip())
         .order_by(Purchase.purchase_date)
     )
 
-    supplier_map = {s.id: s.name for s in db.query(Supplier.id, Supplier.name).all()}
+    supplier_map = {
+        s.id: s.name
+        for s in db.query(Supplier.id, Supplier.name).filter(Supplier.user_id == user_id).all()
+    }
 
     return [
         {
@@ -493,11 +528,14 @@ def get_insights(
     to_date: Optional[date],
     supplier_id: Optional[int] = None,
     category: Optional[str] = None,
+    user_id: int = 0,
 ) -> dict:
     """
     Rule-based 3-5 sentence summary for the selected period.
     """
-    cmp = get_compare(db, from_date, to_date, supplier_id=supplier_id, category=category)
+    cmp = get_compare(
+        db, from_date, to_date, supplier_id=supplier_id, category=category, user_id=user_id
+    )
     curr = cmp["current"]
     sales_chg = cmp["changes"]["total_sales"]
 
@@ -537,6 +575,7 @@ def get_insights(
         limit=1,
         supplier_id=supplier_id,
         category=category,
+        user_id=user_id,
     )
     if top_sups:
         ts = top_sups[0]
@@ -549,6 +588,7 @@ def get_insights(
         db,
         date.fromisoformat(cmp["from"]),
         date.fromisoformat(cmp["to"]),
+        user_id=user_id,
     )
     if exp_list:
         top_exp = exp_list[0]
@@ -558,7 +598,7 @@ def get_insights(
         )
 
     # 5. Total supplier dues
-    dues = get_supplier_dues(db, supplier_id=supplier_id, category=category)
+    dues = get_supplier_dues(db, supplier_id=supplier_id, category=category, user_id=user_id)
     total_due = sum(max(0.0, d["amount_due"]) for d in dues)
     if total_due > 0:
         sentences.append(f"You owe suppliers {_format_inr(total_due)} in total.")

@@ -2,8 +2,9 @@
 seed_data.py — Reset and seed the Business Voice Ledger database.
 
 Usage:
-    python scripts/seed_data.py --reset            # 2-week quick seed (original)
-    python scripts/seed_data.py --reset --months 6 # 6 months of realistic data
+    python scripts/seed_data.py --reset                     # 2-week quick seed (demo user)
+    python scripts/seed_data.py --reset --months 24         # 24 months of realistic data
+    python scripts/seed_data.py --reset --months 24 --user demo@ledger.app
 """
 
 import argparse
@@ -19,13 +20,91 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app import models, schemas  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
-from app.routers import expenses, purchases, sales, suppliers  # noqa: E402
+from app.services.auth import hash_password  # noqa: E402
+
+
+DEMO_EMAIL = "demo@ledger.app"
+DEMO_PASSWORD = "demo1234"
+DEMO_SHOP = "Sri Lakshmi Textiles"
+DEMO_NAME = "Demo User"
 
 
 def reset_database() -> None:
     """Drop and recreate all tables cleanly."""
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+
+
+def _get_or_create_user(db, email: str, password: str, name: str, shop_name: str) -> models.User:
+    """Return existing user by email, or create a new one."""
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if user:
+        return user
+    user = models.User(
+        email=email,
+        password_hash=hash_password(password),
+        name=name,
+        shop_name=shop_name,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    print(f"  Created user: {email} / {password}  (shop: {shop_name})")
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Low-level DB helpers that bypass routers (routers now require auth tokens)
+# ---------------------------------------------------------------------------
+
+def _create_supplier(db, payload: schemas.SupplierCreate, user_id: int) -> models.Supplier:
+    sup = models.Supplier(**payload.model_dump(), user_id=user_id)
+    db.add(sup)
+    db.commit()
+    db.refresh(sup)
+    return sup
+
+
+def _create_purchase(db, payload: schemas.PurchaseCreate, user_id: int):
+    from app.services.calculations import compute_bill_total, validate_and_resolve_payment
+    bill_total = compute_bill_total(payload.items, payload.transport_charge)
+    resolved_paid = validate_and_resolve_payment(payload.payment_status, payload.amount_paid, bill_total)
+    purchase = models.Purchase(
+        user_id=user_id,
+        supplier_id=payload.supplier_id,
+        purchase_date=payload.purchase_date,
+        bill_no=payload.bill_no,
+        payment_status=payload.payment_status,
+        amount_paid=resolved_paid,
+        payment_mode=payload.payment_mode,
+        transport_charge=payload.transport_charge,
+        notes=payload.notes,
+        source=payload.source,
+        items=[models.PurchaseItem(**item.model_dump()) for item in payload.items],
+    )
+    db.add(purchase)
+    db.commit()
+    return purchase
+
+
+def _create_sales(db, payload: schemas.SalesEntryCreate, user_id: int):
+    data = payload.model_dump(exclude={"items"})
+    entry = models.SalesEntry(
+        user_id=user_id,
+        **data,
+        items=[models.SalesItem(**item.model_dump()) for item in payload.items],
+    )
+    db.add(entry)
+    db.commit()
+    return entry
+
+
+def _create_expense(db, payload: schemas.ExpenseCreate, user_id: int):
+    expense = models.Expense(**payload.model_dump(), user_id=user_id)
+    db.add(expense)
+    db.commit()
+    db.refresh(expense)
+    return expense
 
 
 # ---------------------------------------------------------------------------
@@ -215,14 +294,14 @@ def _make_purchase_items(sup_name: str, rng: random.Random, num_items: int):
     return items
 
 
-def seed_quick(db) -> dict:
+def seed_quick(db, user_id: int) -> dict:
     """Original 2-week seed (unchanged logic, just supplier creation extracted)."""
     today = date.today()
     d = lambda days_ago: today - timedelta(days=days_ago)  # noqa: E731
 
     created_suppliers: dict[str, models.Supplier] = {}
     for payload in SUPPLIER_PAYLOADS:
-        sup = suppliers.create_supplier(payload, db)
+        sup = _create_supplier(db, payload, user_id)
         created_suppliers[sup.name] = sup
 
     purchase_payloads = [
@@ -317,7 +396,7 @@ def seed_quick(db) -> dict:
         ),
     ]
 
-    created_purchases = [purchases.create_purchase(p, db) for p in purchase_payloads]
+    created_purchases = [_create_purchase(db, p, user_id) for p in purchase_payloads]
 
     daily_sales_specs = [
         (13, 14800, 7500, 5800, 1000, 500,  0,    19, 0,   "Weekday steady footfall"),
@@ -351,7 +430,7 @@ def seed_quick(db) -> dict:
             card_received=card, credit_given=credit_given, credit_collected=credit_collected,
             num_bills=num_bills, returns_amount=returns_amt, notes=notes, items=items_list,
         )
-        created_sales.append(sales.create_sales(payload, db))
+        created_sales.append(_create_sales(db, payload, user_id))
 
     expense_payloads = [
         schemas.ExpenseCreate(expense_date=d(13), category="rent", amount=18000,
@@ -371,7 +450,7 @@ def seed_quick(db) -> dict:
             notes="Monthly sales staff salary"),
     ]
 
-    created_expenses = [expenses.create_expense(e, db) for e in expense_payloads]
+    created_expenses = [_create_expense(db, e, user_id) for e in expense_payloads]
 
     return {
         "suppliers": len(created_suppliers),
@@ -381,9 +460,9 @@ def seed_quick(db) -> dict:
     }
 
 
-def seed_months(db, months: int) -> dict:
+def seed_months(db, months: int, user_id: int) -> dict:
     """
-    Generate realistic data for the last `months` calendar months up to today (2026-11-29).
+    Generate realistic data for the last `months` calendar months up to today.
 
     Patterns:
     - Daily sales with weekday/weekend bumps + Oct–Nov festive boost
@@ -404,7 +483,7 @@ def seed_months(db, months: int) -> dict:
     # Create suppliers
     created_suppliers: dict[str, models.Supplier] = {}
     for payload in SUPPLIER_PAYLOADS:
-        sup = suppliers.create_supplier(payload, db)
+        sup = _create_supplier(db, payload, user_id)
         created_suppliers[sup.name] = sup
 
     sup_names = list(created_suppliers.keys())
@@ -437,7 +516,7 @@ def seed_months(db, months: int) -> dict:
             returns_amount=returns,
             items=items_list,
         )
-        sales.create_sales(payload, db)
+        _create_sales(db, payload, user_id)
         total_sales_count += 1
 
     # ---- Purchases: 3–5 bills per month ----
@@ -491,7 +570,7 @@ def seed_months(db, months: int) -> dict:
                 amount_paid = round(rough_total * frac, -2)
                 payment_mode = day_rng.choice(["cash", "upi", "bank"])
             elif status == "paid":
-                amount_paid = None   # router resolves to bill_total
+                amount_paid = None   # resolver fills to bill_total
                 payment_mode = day_rng.choice(["bank", "upi", "cash"])
             else:  # credit
                 amount_paid = None
@@ -507,7 +586,7 @@ def seed_months(db, months: int) -> dict:
                 transport_charge=transport,
                 items=items_list,
             )
-            purchases.create_purchase(payload, db)
+            _create_purchase(db, payload, user_id)
             total_purchases += 1
 
     # ---- Expenses ----
@@ -530,7 +609,7 @@ def seed_months(db, months: int) -> dict:
                 is_recurring=recurring,
                 notes=notes,
             )
-            expenses.create_expense(payload, db)
+            _create_expense(db, payload, user_id)
             total_expenses += 1
 
         # 2–3 random small expenses spread through the month
@@ -550,7 +629,7 @@ def seed_months(db, months: int) -> dict:
                 is_recurring=False,
                 notes=notes,
             )
-            expenses.create_expense(payload, db)
+            _create_expense(db, payload, user_id)
             total_expenses += 1
 
     return {
@@ -575,6 +654,13 @@ def main() -> None:
         metavar="N",
         help="Generate N months of realistic data (default: 0 → original 2-week quick seed).",
     )
+    parser.add_argument(
+        "--user",
+        type=str,
+        default=DEMO_EMAIL,
+        metavar="EMAIL",
+        help=f"Email for the seed user (default: {DEMO_EMAIL}).",
+    )
     args = parser.parse_args()
 
     if not args.reset:
@@ -587,18 +673,24 @@ def main() -> None:
 
     db = SessionLocal()
     try:
+        # Always create (or reuse) the demo user first
+        email = args.user.strip().lower()
+        user = _get_or_create_user(db, email, DEMO_PASSWORD, DEMO_NAME, DEMO_SHOP)
+        user_id = user.id
+
         if args.months > 0:
-            print(f"Seeding {args.months} month(s) of realistic data …")
-            counts = seed_months(db, args.months)
+            print(f"Seeding {args.months} month(s) of realistic data for {email} …")
+            counts = seed_months(db, args.months, user_id)
         else:
-            print("Seeding quick 2-week dataset …")
-            counts = seed_quick(db)
+            print(f"Seeding quick 2-week dataset for {email} …")
+            counts = seed_quick(db, user_id)
     finally:
         db.close()
 
     print("Seed completed successfully:")
     for k, v in counts.items():
         print(f"  {k.capitalize():<12}: {v}")
+    print(f"\nDemo credentials: {DEMO_EMAIL} / {DEMO_PASSWORD}")
 
 
 if __name__ == "__main__":

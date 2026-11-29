@@ -18,14 +18,14 @@ logging.getLogger("prophet").setLevel(logging.WARNING)
 MIN_DAYS_REQUIRED = 90
 
 _cache_lock = threading.Lock()
-_forecast_cache: Optional[dict] = None
+# Per-user forecast cache: {user_id: dict}
+_forecast_cache: dict[int, dict] = {}
 
 
-def invalidate_forecast_cache() -> None:
-    """Clear the cached forecast so the next request retrains."""
-    global _forecast_cache
+def invalidate_forecast_cache(user_id: int) -> None:
+    """Clear the cached forecast for this user so the next request retrains."""
     with _cache_lock:
-        _forecast_cache = None
+        _forecast_cache.pop(user_id, None)
 
 
 def _next_calendar_month(ref_date: date) -> tuple[date, date, str]:
@@ -45,13 +45,14 @@ def _prev_month(year: int, month: int) -> tuple[int, int]:
     return year, month - 1
 
 
-def _load_daily_sales(db: Session) -> pd.DataFrame:
-    """Load sales_entries into a continuous daily DataFrame with columns ['ds', 'y'].
+def _load_daily_sales(db: Session, user_id: int) -> pd.DataFrame:
+    """Load sales_entries for a user into a continuous daily DataFrame with columns ['ds', 'y'].
 
     Missing calendar days between the first and last entry are filled with 0.0.
     """
     rows = (
         db.query(models.SalesEntry.entry_date, models.SalesEntry.total_sales)
+        .filter(models.SalesEntry.user_id == user_id)
         .order_by(models.SalesEntry.entry_date.asc())
         .all()
     )
@@ -272,11 +273,11 @@ def _run_backtest(
     return prophet_mape, baseline_mape, seasonal_naive_mape, note
 
 
-def _compute_forecast(db: Session) -> dict:
+def _compute_forecast(db: Session, user_id: int) -> dict:
     """Prepare data, run backtest + next-month forecast, and return response dict."""
     today = date.today()
     target_start, target_end, month_label = _next_calendar_month(today)
-    daily_df = _load_daily_sales(db)
+    daily_df = _load_daily_sales(db, user_id)
     num_days = len(daily_df)
 
     if num_days < MIN_DAYS_REQUIRED:
@@ -366,14 +367,13 @@ def _compute_forecast(db: Session) -> dict:
     }
 
 
-def get_next_month_forecast(db: Session, force_retrain: bool = False) -> dict:
-    """Return cached next-month forecast, or train and cache if missing/forced."""
-    global _forecast_cache
+def get_next_month_forecast(db: Session, user_id: int, force_retrain: bool = False) -> dict:
+    """Return cached next-month forecast for user_id, or train and cache if missing/forced."""
     with _cache_lock:
-        if not force_retrain and _forecast_cache is not None:
-            return _forecast_cache
+        if not force_retrain and user_id in _forecast_cache:
+            return _forecast_cache[user_id]
 
-    result = _compute_forecast(db)
+    result = _compute_forecast(db, user_id)
     with _cache_lock:
-        _forecast_cache = result
+        _forecast_cache[user_id] = result
     return result

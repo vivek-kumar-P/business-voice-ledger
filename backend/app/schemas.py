@@ -310,3 +310,63 @@ class VoiceParseRequest(BaseModel):
     @classmethod
     def validate_text(cls, v: str) -> str:
         return _strip_required(v, "text")
+
+
+# ---------------------------------------------------------------------------
+# Auth (Phase 5)
+# ---------------------------------------------------------------------------
+
+
+def _normalize_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
+        raise ValueError("Invalid email address")
+    return cleaned
+
+
+class UserRegister(BaseModel):
+    name: str = Field(..., min_length=1)
+    shop_name: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=8)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return _strip_required(v, "name")
+
+    @field_validator("shop_name")
+    @classmethod
+    def validate_shop_name(cls, v: str) -> str:
+        return _strip_required(v, "shop_name")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _normalize_email(v)
+
+
+class UserLogin(BaseModel):
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _normalize_email(v)
+
+
+class UserResponse(BaseModel):
+    id: int
+    name: str
+    shop_name: str
+    email: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
