@@ -2,11 +2,12 @@ import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
 const NAV_ITEMS = [
-  { to: "/purchases", label: "Purchases" },
-  { to: "/sales", label: "Sales" },
-  { to: "/expenses", label: "Expenses" },
-  { to: "/suppliers", label: "Suppliers" },
-  { to: "/entries", label: "Entries" },
+  { to: "/dashboard",  label: "📊 Dashboard" },
+  { to: "/purchases",  label: "Purchases" },
+  { to: "/sales",      label: "Sales" },
+  { to: "/expenses",   label: "Expenses" },
+  { to: "/suppliers",  label: "Suppliers" },
+  { to: "/entries",    label: "Entries" },
 ];
 
 export default function Layout() {
@@ -64,8 +65,8 @@ export default function Layout() {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8">
-        <div className="mx-auto max-w-5xl">
+      <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+        <div className="mx-auto max-w-7xl">
           <Outlet />
         </div>
       </main>

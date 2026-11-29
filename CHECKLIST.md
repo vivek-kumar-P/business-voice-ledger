@@ -10,7 +10,7 @@
 - [x] 7. Entries list + README
 
 ## Phase 2: Dashboard
-- [ ] 1. Extended seed data + dashboard summary API
+- [x] 1. Extended seed data + dashboard summary API
 - [ ] 2. Dashboard page: KPI cards + charts
 - [ ] 3. Filters, month comparison, summary text
 
