@@ -1,0 +1,13 @@
+# Error Log
+
+<!--
+Format per entry (keep each short, 3–5 lines):
+- **Date | Phase/Step:** ...
+- **File + function:** ...
+- **Error type / keyword:** ...
+- **Cause:** (1 line)
+- **Fix:** (1 line)
+- **Linked files affected:** ...
+
+Add an entry ONLY after an error is actually fixed — one entry per error, not per attempt. Skip trivial typos.
+-->
