@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import AlertBanner from "./AlertBanner";
 import VoiceAssistant from "./VoiceAssistant";
 
@@ -13,9 +14,17 @@ const NAV_ITEMS = [
 ];
 
 export default function Layout() {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [menuOpen,    setMenuOpen]    = useState(false);
   const [voiceTrigger, setVoiceTrigger] = useState(0);
   const [voiceSuccess, setVoiceSuccess] = useState(null);
+
+  function handleLogout() {
+    logout();
+    navigate("/login", { replace: true });
+  }
 
   const linkClass = ({ isActive }) =>
     `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
@@ -29,7 +38,7 @@ export default function Layout() {
       {/* Mobile top bar */}
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
         <span className="text-base font-semibold text-slate-900">
-          Business Voice Ledger
+          {user?.shop_name || "Business Voice Ledger"}
         </span>
         <button
           type="button"
@@ -47,13 +56,15 @@ export default function Layout() {
           menuOpen ? "block" : "hidden"
         } w-full border-b border-slate-200 bg-white md:block md:w-60 md:shrink-0 md:border-b-0 md:border-r`}
       >
+        {/* Sidebar header — desktop */}
         <div className="hidden border-b border-slate-200 px-5 py-4 md:block">
-          <h1 className="text-lg font-bold text-slate-900">
-            Business Voice Ledger
+          <h1 className="text-base font-bold text-slate-900 truncate">
+            {user?.shop_name || "Business Voice Ledger"}
           </h1>
-          <p className="text-xs text-slate-500">Garment Shop Bookkeeping</p>
+          <p className="text-xs text-slate-500 truncate">{user?.name || "Garment Shop Bookkeeping"}</p>
         </div>
 
+        {/* Nav links */}
         <nav className="space-y-1 p-3">
           {NAV_ITEMS.map((item) => (
             <NavLink
@@ -65,6 +76,8 @@ export default function Layout() {
               {item.label}
             </NavLink>
           ))}
+
+          {/* Voice entry button */}
           <button
             type="button"
             onClick={() => {
@@ -77,6 +90,23 @@ export default function Layout() {
             <span>Voice entry</span>
           </button>
         </nav>
+
+        {/* User + Logout — pinned to bottom of sidebar */}
+        <div className="border-t border-slate-200 p-3 mt-2">
+          {/* User info (mobile only — desktop shows it in header above) */}
+          <div className="mb-2 px-1 md:hidden">
+            <p className="text-xs font-semibold text-slate-700 truncate">{user?.shop_name}</p>
+            <p className="text-xs text-slate-400 truncate">{user?.name}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors"
+          >
+            <span>🚪</span>
+            <span>Logout</span>
+          </button>
+        </div>
       </aside>
 
       {/* Main content */}

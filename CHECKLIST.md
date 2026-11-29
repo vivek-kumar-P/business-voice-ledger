@@ -25,7 +25,7 @@
 
 ## Phase 5: Login/Auth
 - [x] 1. Backend auth + per-user data
-- [ ] 2. Frontend login + protected routes
+- [x] 2. Frontend login + protected routes
 
 ## Phase 6: Portfolio polish
 - [ ] README, screenshots, demo video, architecture diagram
