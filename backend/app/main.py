@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import models  # noqa: F401 - register SQLAlchemy models on Base.metadata
 from app.database import Base, engine
-from app.routers import expenses, purchases, sales, suppliers
+from app.routers import dashboard, expenses, purchases, sales, suppliers
 
 
 @asynccontextmanager
@@ -31,3 +31,4 @@ app.include_router(suppliers.router)
 app.include_router(purchases.router)
 app.include_router(sales.router)
 app.include_router(expenses.router)
+app.include_router(dashboard.router)

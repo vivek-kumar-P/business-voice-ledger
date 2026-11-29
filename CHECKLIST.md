@@ -10,7 +10,9 @@
 - [x] 7. Entries list + README
 
 ## Phase 2: Dashboard
-- [ ] Dashboard charts and summaries from DB data (answering all questions in Section 8)
+- [ ] 1. Extended seed data + dashboard summary API
+- [ ] 2. Dashboard page: KPI cards + charts
+- [ ] 3. Filters, month comparison, summary text
 
 ## Phase 3: Voice Input
 - [ ] Speak an entry -> extracted -> user confirms -> saved (multi-item voice purchase saves correctly after review)
