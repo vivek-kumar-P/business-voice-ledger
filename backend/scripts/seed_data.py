@@ -135,13 +135,28 @@ def _rng_seed(day: date) -> random.Random:
     return random.Random(day.toordinal())
 
 
-def _is_festive(d: date) -> bool:
-    """Oct and Nov are festive season → higher sales."""
-    return d.month in (10, 11)
+def _seasonal_multiplier(d: date, rng: random.Random) -> float:
+    """Yearly seasonal multiplier for Indian garment retail.
+
+    - Diwali / festive peak (Oct–Nov): 1.35–1.60x
+    - Wedding season (Dec–Feb, Apr–May): 1.15–1.30x
+    - Monsoon dip (Jul–Aug): 0.70–0.85x
+    - Shoulder months (Mar, Jun, Sep): 0.95–1.05x
+    """
+    m = d.month
+    if m == 10:
+        return rng.uniform(1.35, 1.55)
+    if m == 11:
+        return rng.uniform(1.40, 1.65)
+    if m in (12, 1, 2, 4, 5):
+        return rng.uniform(1.15, 1.30)
+    if m in (7, 8):
+        return rng.uniform(0.70, 0.85)
+    return rng.uniform(0.95, 1.05)
 
 
 def _daily_sales_base(d: date) -> float:
-    """Base daily sales amount with weekday/weekend + festive patterns."""
+    """Base daily sales amount with weekly + yearly seasonal patterns + noise."""
     rng = _rng_seed(d)
     weekday = d.weekday()           # 0=Mon … 6=Sun
     if weekday == 6:                # Sunday
@@ -153,8 +168,9 @@ def _daily_sales_base(d: date) -> float:
     else:                           # Mon–Thu
         base = rng.uniform(11000, 18000)
 
-    if _is_festive(d):
-        base *= rng.uniform(1.25, 1.55)
+    base *= _seasonal_multiplier(d, rng)
+    noise = max(0.75, min(1.30, rng.gauss(1.0, 0.08)))
+    base *= noise
 
     return round(base, -2)          # round to nearest ₹100
 

@@ -5,3 +5,5 @@ pydantic
 openai
 python-dotenv
 python-multipart
+pandas
+prophet

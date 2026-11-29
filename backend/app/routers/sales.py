@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app import models, schemas
 from app.database import get_db
 from app.services.calculations import apply_date_range, build_sales_response
+from app.services.forecast import invalidate_forecast_cache
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
 
@@ -47,6 +48,7 @@ def create_sales(payload: schemas.SalesEntryCreate, db: Session = Depends(get_db
     )
     db.add(entry)
     db.commit()
+    invalidate_forecast_cache()
     return build_sales_response(_get_sales_or_404(db, entry.id))
 
 
@@ -72,6 +74,7 @@ def update_sales(
         entry.items = [models.SalesItem(**item.model_dump()) for item in payload.items]
 
     db.commit()
+    invalidate_forecast_cache()
     return build_sales_response(_get_sales_or_404(db, entry.id))
 
 
@@ -80,4 +83,5 @@ def delete_sales(sales_id: int, db: Session = Depends(get_db)):
     entry = _get_sales_or_404(db, sales_id)
     db.delete(entry)
     db.commit()
+    invalidate_forecast_cache()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

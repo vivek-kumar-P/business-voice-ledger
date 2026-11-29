@@ -62,3 +62,28 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   cd E:\business-voice-ledger\frontend
   npm run dev                           # http://localhost:5173
   ```
+
+## Phase 3 — 2026-11-29
+
+- **What was built:** End-to-end multilingual voice & text entry pipeline — Groq Whisper audio transcription (`whisper-large-v3-turbo`), DeepSeek JSON extraction (`deepseek-chat`) supporting English/Hindi/Kannada (including Devanagari/Kannada scripts, Indian numbers, relative dates, payment fractions, and fuzzy supplier matching), and a mobile-friendly Voice UI with floating mic, editable transcript/re-parse, "Type instead", and shared review forms.
+- **Key files created/changed:**
+  - `backend/requirements.txt` — added `openai`, `python-dotenv`, `python-multipart`
+  - `backend/app/schemas.py` — added `VoiceParseRequest`
+  - `backend/app/services/voice.py` — `transcribe_audio`, `parse_voice_text`, `resolve_date_phrase`, `match_supplier`, Pydantic draft validation
+  - `backend/app/routers/voice.py` & `backend/app/main.py` — `POST /voice/parse`, `POST /voice/transcribe`, `POST /voice/parse-audio`
+  - `backend/scripts/voice_samples.md` — 8 multilingual test sentences across purchase, sales, and expense
+  - `frontend/src/api/client.js` — added `voiceApi` (`parse`, `parseAudio`) and `FormData` handling
+  - `frontend/src/components/PurchaseForm.jsx`, `SalesForm.jsx`, `ExpenseForm.jsx` — reusable forms with `missing_fields` highlights and inline new-supplier creation
+  - `frontend/src/pages/Purchases.jsx`, `Sales.jsx`, `Expenses.jsx` — refactored to use shared form components
+  - `frontend/src/components/VoiceAssistant.jsx` & `Layout.jsx` — floating mic button (60s auto-stop), sidebar "Voice entry" trigger, review modal, and success banner
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend (requires DEEPSEEK_API_KEY and GROQ_API_KEY in backend/.env)
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173
+  ```

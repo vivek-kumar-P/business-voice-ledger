@@ -17,10 +17,11 @@
 ## Phase 3: Voice Input
 - [x] 1. Text → JSON extraction API (DeepSeek)
 - [x] 2. Audio → text (Groq Whisper)
-- [ ] 3. Voice UI: mic button + editable review + save
+- [x] 3. Voice UI: mic button + editable review + save
 
 ## Phase 4: ML Forecast
-- [ ] Predict next month's total sales (forecast shown on dashboard with simple error metric)
+- [ ] 1. Forecast backend: data prep, models, backtest, API
+- [ ] 2. Forecast widget on dashboard
 
 ## Phase 5: Phone/WhatsApp
 - [ ] Twilio or WhatsApp voice-note input (optional, later)
