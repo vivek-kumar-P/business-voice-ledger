@@ -296,3 +296,17 @@ class ExpenseResponse(ExpenseBase):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ---------------------------------------------------------------------------
+# Voice Input (Phase 3)
+# ---------------------------------------------------------------------------
+
+
+class VoiceParseRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, v: str) -> str:
+        return _strip_required(v, "text")

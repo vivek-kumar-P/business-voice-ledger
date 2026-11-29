@@ -12,10 +12,12 @@
 ## Phase 2: Dashboard
 - [x] 1. Extended seed data + dashboard summary API
 - [x] 2. Dashboard page: KPI cards + charts
-- [ ] 3. Filters, month comparison, summary text
+- [x] 3. Filters, month comparison, summary text
 
 ## Phase 3: Voice Input
-- [ ] Speak an entry -> extracted -> user confirms -> saved (multi-item voice purchase saves correctly after review)
+- [ ] 1. Text → JSON extraction API (DeepSeek)
+- [ ] 2. Audio → text (Groq Whisper)
+- [ ] 3. Voice UI: mic button + editable review + save
 
 ## Phase 4: ML Forecast
 - [ ] Predict next month's total sales (forecast shown on dashboard with simple error metric)

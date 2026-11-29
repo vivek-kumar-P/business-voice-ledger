@@ -37,3 +37,28 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   cd E:\business-voice-ledger\frontend
   npm run dev                           # http://localhost:5173
   ```
+
+## Phase 2 — 2026-11-29
+
+- **What was built:** Full analytics dashboard — 6-month realistic seed generator, 10 read-only `/dashboard/*` API endpoints, and an interactive React + Recharts dashboard with period/supplier/category filters, period-over-period KPI comparisons, rule-based insights, 6 charts/tables, and item price history.
+- **Key files created/changed:**
+  - `backend/scripts/seed_data.py` — added `--months N` flag generating daily sales (weekday/weekend + Oct–Nov festive bump), 3–5 monthly purchase bills across all 5 suppliers, and recurring + random expenses
+  - `backend/app/services/dashboard.py` — calculations for summary, period comparison, sales trend (`day`/`week`/`month`), top suppliers, top items & categories, cumulative supplier dues, expense breakdown, item price history, item names, and rule-based insights
+  - `backend/app/routers/dashboard.py` — `GET /dashboard/{summary,compare,sales-trend,top-suppliers,top-items,supplier-dues,expense-breakdown,item-names,item-price-history,insights}` with optional `from`, `to`, `supplier_id`, `category` filters
+  - `backend/app/main.py` — registered `dashboard.router`
+  - `frontend/package.json` — added `recharts`
+  - `frontend/src/api/client.js` — added `dashboardApi`
+  - `frontend/src/pages/Dashboard.jsx` — period selector, supplier/category filters, "This period at a glance" insights card, 5 KPI cards with `↑/↓ %` comparison, Sales Trend line chart, Payment Split donut, Top Suppliers & Top Categories bar charts, Expense Breakdown donut, Supplier Dues table, and searchable Item Price History line chart
+  - `frontend/src/components/Layout.jsx` & `frontend/src/App.jsx` — added `Dashboard` at top of sidebar and redirected `/` to `/dashboard`
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend (with 6-month seed)
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset --months 6
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173
+  ```
