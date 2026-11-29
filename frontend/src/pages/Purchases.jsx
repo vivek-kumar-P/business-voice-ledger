@@ -1,36 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { purchasesApi, suppliersApi } from "../api/client";
+import AlertBanner from "../components/AlertBanner";
+import DateQuickPicker from "../components/DateQuickPicker";
+import { formatINR, getTodayStr } from "../utils/format";
 
 const CATEGORIES = ["shirt", "saree", "kurta", "fabric", "jeans", "other"];
 const UNITS = ["pieces", "meters", "dozen", "bundle"];
 const PAYMENT_MODES = ["cash", "upi", "bank", "cheque"];
-
-function formatLocalDate(dateObj) {
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, "0");
-  const day = String(dateObj.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getTodayStr() {
-  return formatLocalDate(new Date());
-}
-
-function getYesterdayStr() {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return formatLocalDate(d);
-}
-
-function formatINR(value) {
-  const num = Number(value || 0);
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(num);
-}
 
 function createEmptyItem() {
   return {
@@ -87,7 +64,6 @@ export default function Purchases() {
   const [error, setError] = useState(null);
 
   const todayStr = getTodayStr();
-  const yesterdayStr = getYesterdayStr();
 
   const itemsTotal = items.reduce((sum, item) => sum + computeLineTotal(item), 0);
   const transportNum = Number(header.transport_charge || 0);
@@ -269,23 +245,8 @@ export default function Purchases() {
         </p>
       </div>
 
-      {message && (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
-        >
-          {message}
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-        >
-          {error}
-        </div>
-      )}
+      <AlertBanner type="success">{message}</AlertBanner>
+      <AlertBanner type="error">{error}</AlertBanner>
 
       <form
         onSubmit={handleSubmit}
@@ -325,47 +286,13 @@ export default function Purchases() {
               </select>
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">
-                Purchase date <span className="text-red-500">*</span>
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setHeader((prev) => ({ ...prev, purchase_date: todayStr }))
-                  }
-                  className={`rounded-md border px-2.5 py-2 text-xs font-medium ${
-                    header.purchase_date === todayStr
-                      ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                      : "border-slate-300 text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setHeader((prev) => ({ ...prev, purchase_date: yesterdayStr }))
-                  }
-                  className={`rounded-md border px-2.5 py-2 text-xs font-medium ${
-                    header.purchase_date === yesterdayStr
-                      ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                      : "border-slate-300 text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  Yesterday
-                </button>
-                <input
-                  type="date"
-                  name="purchase_date"
-                  max={todayStr}
-                  value={header.purchase_date}
-                  onChange={handleHeaderChange}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-            </div>
+            <DateQuickPicker
+              label="Purchase date"
+              name="purchase_date"
+              value={header.purchase_date}
+              onChange={handleHeaderChange}
+              required
+            />
 
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700">

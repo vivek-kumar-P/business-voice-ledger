@@ -5,7 +5,7 @@
 - [x] 2. CRUD API endpoints + validation
 - [x] 3. Seed data script
 - [x] 4. Frontend setup + Suppliers page
-- [ ] 5. Purchases tab
+- [x] 5. Purchases tab
 - [ ] 6. Sales + Expenses tabs
 - [ ] 7. Entries list + README
 

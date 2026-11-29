@@ -82,4 +82,40 @@ export const purchasesApi = {
     }),
 };
 
-export default { request, suppliersApi, purchasesApi };
+export const salesApi = {
+  list: (params) => request(`/sales${buildDateQuery(params)}`),
+  create: (payload) =>
+    request("/sales", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  update: (id, payload) =>
+    request(`/sales/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  remove: (id) =>
+    request(`/sales/${id}`, {
+      method: "DELETE",
+    }),
+};
+
+export const expensesApi = {
+  list: (params) => request(`/expenses${buildDateQuery(params)}`),
+  create: (payload) =>
+    request("/expenses", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  update: (id, payload) =>
+    request(`/expenses/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  remove: (id) =>
+    request(`/expenses/${id}`, {
+      method: "DELETE",
+    }),
+};
+
+export default { request, suppliersApi, purchasesApi, salesApi, expensesApi };
