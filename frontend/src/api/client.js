@@ -56,4 +56,30 @@ export const suppliersApi = {
     }),
 };
 
-export default { request, suppliersApi };
+function buildDateQuery(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.from) qs.set("from", params.from);
+  if (params.to) qs.set("to", params.to);
+  const query = qs.toString();
+  return query ? `?${query}` : "";
+}
+
+export const purchasesApi = {
+  list: (params) => request(`/purchases${buildDateQuery(params)}`),
+  create: (payload) =>
+    request("/purchases", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  update: (id, payload) =>
+    request(`/purchases/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  remove: (id) =>
+    request(`/purchases/${id}`, {
+      method: "DELETE",
+    }),
+};
+
+export default { request, suppliersApi, purchasesApi };
