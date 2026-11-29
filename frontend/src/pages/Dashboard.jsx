@@ -15,6 +15,7 @@ import {
   YAxis,
 } from "recharts";
 import { dashboardApi, suppliersApi } from "../api/client";
+import ForecastWidget from "../components/ForecastWidget";
 import { formatINR, formatLocalDate } from "../utils/format";
 
 // ─── Colour palette ───────────────────────────────────────────────────────────
@@ -735,6 +736,9 @@ export default function Dashboard() {
 
       {/* Rule-based summary insights */}
       <InsightsCard params={params} />
+
+      {/* Next month sales forecast (ignores dashboard filters) */}
+      <ForecastWidget />
 
       {/* KPI cards with period comparison */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">

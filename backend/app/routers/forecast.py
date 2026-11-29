@@ -1,7 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -17,9 +17,15 @@ class DailyForecastPoint(BaseModel):
     upper: float
 
 
+class ActualSalesPoint(BaseModel):
+    date: str
+    actual: float
+
+
 class BacktestMetrics(BaseModel):
     prophet_mape: Optional[float] = None
     baseline_mape: Optional[float] = None
+    seasonal_naive_mape: Optional[float] = None
 
 
 class ForecastResponse(BaseModel):
@@ -29,6 +35,9 @@ class ForecastResponse(BaseModel):
     upper: Optional[float] = None
     model_used: str
     daily: list[DailyForecastPoint]
+    recent_actuals: list[ActualSalesPoint] = Field(default_factory=list)
+    same_month_last_year_total: Optional[float] = None
+    current_month_so_far_total: Optional[float] = None
     backtest: BacktestMetrics
     notes: str
 

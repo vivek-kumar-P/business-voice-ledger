@@ -20,8 +20,8 @@
 - [x] 3. Voice UI: mic button + editable review + save
 
 ## Phase 4: ML Forecast
-- [ ] 1. Forecast backend: data prep, models, backtest, API
-- [ ] 2. Forecast widget on dashboard
+- [x] 1. Forecast backend: data prep, models, backtest, API
+- [x] 2. Forecast widget on dashboard
 
 ## Phase 5: Phone/WhatsApp
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

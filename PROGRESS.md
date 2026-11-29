@@ -38,6 +38,29 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   npm run dev                           # http://localhost:5173
   ```
 
+## Phase 4 — 2026-11-29
+
+- **What was built:** Next-month sales forecasting pipeline and Dashboard widget — 24-month seasonal seed data (Diwali, wedding season, monsoon dip, weekly patterns), Prophet (weekly + yearly seasonality + Indian holidays) with 3-month daily average baseline and YoY-scaled seasonal naive models, 2-month holdout backtesting (MAPE), in-memory caching with automatic invalidation on sales mutations, and a responsive Recharts forecast card on the Dashboard.
+- **Key files created/changed:**
+  - `backend/requirements.txt` — added `pandas`, `prophet`
+  - `backend/scripts/seed_data.py` — added `_seasonal_multiplier` (Diwali Oct–Nov peak, wedding season Nov–Feb & Apr–May, monsoon dip Jul–Aug) and daily noise; seeded 24 months
+  - `backend/app/services/forecast.py` — daily sales prep, Prophet / baseline / seasonal naive models, 2-month holdout MAPE backtest, `< 90` days guard, in-memory cache + invalidation
+  - `backend/app/routers/forecast.py`, `backend/app/routers/sales.py`, `backend/app/main.py` — `GET /forecast/next-month`, `POST /forecast/retrain`, cache invalidation on sales create/update/delete
+  - `frontend/src/api/client.js` — added `forecastApi` (`nextMonth`, `retrain`)
+  - `frontend/src/components/ForecastWidget.jsx` & `frontend/src/pages/Dashboard.jsx` — "Next month forecast" card with predicted total/range, YoY & current-month % comparisons, model accuracy MAPE table, 90-day actuals + forecast band chart, Retrain button, and `insufficient_data` state
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend (with 24-month seed)
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset --months 24
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173/dashboard
+  ```
+
 ## Phase 2 — 2026-11-29
 
 - **What was built:** Full analytics dashboard — 6-month realistic seed generator, 10 read-only `/dashboard/*` API endpoints, and an interactive React + Recharts dashboard with period/supplier/category filters, period-over-period KPI comparisons, rule-based insights, 6 charts/tables, and item price history.
@@ -63,6 +86,29 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   npm run dev                           # http://localhost:5173
   ```
 
+## Phase 4 — 2026-11-29
+
+- **What was built:** Next-month sales forecasting pipeline and Dashboard widget — 24-month seasonal seed data (Diwali, wedding season, monsoon dip, weekly patterns), Prophet (weekly + yearly seasonality + Indian holidays) with 3-month daily average baseline and YoY-scaled seasonal naive models, 2-month holdout backtesting (MAPE), in-memory caching with automatic invalidation on sales mutations, and a responsive Recharts forecast card on the Dashboard.
+- **Key files created/changed:**
+  - `backend/requirements.txt` — added `pandas`, `prophet`
+  - `backend/scripts/seed_data.py` — added `_seasonal_multiplier` (Diwali Oct–Nov peak, wedding season Nov–Feb & Apr–May, monsoon dip Jul–Aug) and daily noise; seeded 24 months
+  - `backend/app/services/forecast.py` — daily sales prep, Prophet / baseline / seasonal naive models, 2-month holdout MAPE backtest, `< 90` days guard, in-memory cache + invalidation
+  - `backend/app/routers/forecast.py`, `backend/app/routers/sales.py`, `backend/app/main.py` — `GET /forecast/next-month`, `POST /forecast/retrain`, cache invalidation on sales create/update/delete
+  - `frontend/src/api/client.js` — added `forecastApi` (`nextMonth`, `retrain`)
+  - `frontend/src/components/ForecastWidget.jsx` & `frontend/src/pages/Dashboard.jsx` — "Next month forecast" card with predicted total/range, YoY & current-month % comparisons, model accuracy MAPE table, 90-day actuals + forecast band chart, Retrain button, and `insufficient_data` state
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend (with 24-month seed)
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset --months 24
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173/dashboard
+  ```
+
 ## Phase 3 — 2026-11-29
 
 - **What was built:** End-to-end multilingual voice & text entry pipeline — Groq Whisper audio transcription (`whisper-large-v3-turbo`), DeepSeek JSON extraction (`deepseek-chat`) supporting English/Hindi/Kannada (including Devanagari/Kannada scripts, Indian numbers, relative dates, payment fractions, and fuzzy supplier matching), and a mobile-friendly Voice UI with floating mic, editable transcript/re-parse, "Type instead", and shared review forms.
@@ -86,4 +132,27 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   # Terminal 2 — frontend
   cd E:\business-voice-ledger\frontend
   npm run dev                           # http://localhost:5173
+  ```
+
+## Phase 4 — 2026-11-29
+
+- **What was built:** Next-month sales forecasting pipeline and Dashboard widget — 24-month seasonal seed data (Diwali, wedding season, monsoon dip, weekly patterns), Prophet (weekly + yearly seasonality + Indian holidays) with 3-month daily average baseline and YoY-scaled seasonal naive models, 2-month holdout backtesting (MAPE), in-memory caching with automatic invalidation on sales mutations, and a responsive Recharts forecast card on the Dashboard.
+- **Key files created/changed:**
+  - `backend/requirements.txt` — added `pandas`, `prophet`
+  - `backend/scripts/seed_data.py` — added `_seasonal_multiplier` (Diwali Oct–Nov peak, wedding season Nov–Feb & Apr–May, monsoon dip Jul–Aug) and daily noise; seeded 24 months
+  - `backend/app/services/forecast.py` — daily sales prep, Prophet / baseline / seasonal naive models, 2-month holdout MAPE backtest, `< 90` days guard, in-memory cache + invalidation
+  - `backend/app/routers/forecast.py`, `backend/app/routers/sales.py`, `backend/app/main.py` — `GET /forecast/next-month`, `POST /forecast/retrain`, cache invalidation on sales create/update/delete
+  - `frontend/src/api/client.js` — added `forecastApi` (`nextMonth`, `retrain`)
+  - `frontend/src/components/ForecastWidget.jsx` & `frontend/src/pages/Dashboard.jsx` — "Next month forecast" card with predicted total/range, YoY & current-month % comparisons, model accuracy MAPE table, 90-day actuals + forecast band chart, Retrain button, and `insufficient_data` state
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend (with 24-month seed)
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset --months 24
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173/dashboard
   ```

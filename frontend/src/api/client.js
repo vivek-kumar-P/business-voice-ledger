@@ -160,4 +160,21 @@ export const voiceApi = {
   },
 };
 
-export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi, voiceApi };
+export const forecastApi = {
+  nextMonth: () => request("/forecast/next-month"),
+  retrain: () =>
+    request("/forecast/retrain", {
+      method: "POST",
+    }),
+};
+
+export default {
+  request,
+  suppliersApi,
+  purchasesApi,
+  salesApi,
+  expensesApi,
+  dashboardApi,
+  voiceApi,
+  forecastApi,
+};

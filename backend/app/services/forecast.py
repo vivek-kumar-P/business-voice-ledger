@@ -106,6 +106,53 @@ def _predict_baseline(
     return total, total_lo, total_hi, daily
 
 
+def _predict_seasonal_naive(
+    train_df: pd.DataFrame,
+    target_start: date,
+    target_end: date,
+) -> Optional[tuple[float, float, float, list[dict]]]:
+    """Model 3: same calendar month last year's total × YoY growth of the last 3 months."""
+    ly_year = target_start.year - 1
+    ly_month = target_start.month
+    ly_start = date(ly_year, ly_month, 1)
+    ly_end = date(ly_year, ly_month, calendar.monthrange(ly_year, ly_month)[1])
+
+    ly_df = train_df[
+        (train_df["ds"] >= pd.Timestamp(ly_start)) & (train_df["ds"] <= pd.Timestamp(ly_end))
+    ]
+    if ly_df.empty or float(ly_df["y"].sum()) <= 0:
+        return None
+
+    ly_total = float(ly_df["y"].sum())
+
+    last_ds = train_df["ds"].max()
+    recent_start = last_ds - pd.DateOffset(months=3)
+    recent_3m = train_df[train_df["ds"] > recent_start]
+
+    prev_yr_end = last_ds - pd.DateOffset(years=1)
+    prev_yr_start = recent_start - pd.DateOffset(years=1)
+    prev_3m = train_df[(train_df["ds"] > prev_yr_start) & (train_df["ds"] <= prev_yr_end)]
+
+    if not prev_3m.empty and float(prev_3m["y"].sum()) > 0:
+        yoy_factor = float(recent_3m["y"].sum()) / float(prev_3m["y"].sum())
+    else:
+        yoy_factor = 1.0
+
+    total = round(max(0.0, ly_total * yoy_factor), 2)
+    target_days = pd.date_range(target_start, target_end, freq="D")
+    avg_daily = total / len(target_days) if len(target_days) > 0 else 0.0
+    daily = [
+        {
+            "date": d.strftime("%Y-%m-%d"),
+            "predicted": round(avg_daily, 2),
+            "lower": round(avg_daily * 0.85, 2),
+            "upper": round(avg_daily * 1.15, 2),
+        }
+        for d in target_days
+    ]
+    return total, round(total * 0.85, 2), round(total * 1.15, 2), daily
+
+
 def _predict_prophet(
     train_df: pd.DataFrame,
     target_start: date,
@@ -173,8 +220,10 @@ def _monthly_mape(actual_df: pd.DataFrame, daily_preds: list[dict]) -> Optional[
     return round(sum(errors) / len(errors), 2)
 
 
-def _run_backtest(daily_df: pd.DataFrame) -> tuple[Optional[float], Optional[float], Optional[str]]:
-    """Hold out the last 2 full calendar months, train on earlier data, return (prophet_mape, baseline_mape, note)."""
+def _run_backtest(
+    daily_df: pd.DataFrame,
+) -> tuple[Optional[float], Optional[float], Optional[float], Optional[str]]:
+    """Hold out the last 2 full calendar months, train on earlier data, return (prophet_mape, baseline_mape, seasonal_naive_mape, note)."""
     last_ds = daily_df["ds"].max().date()
     days_in_last = calendar.monthrange(last_ds.year, last_ds.month)[1]
 
@@ -185,8 +234,13 @@ def _run_backtest(daily_df: pd.DataFrame) -> tuple[Optional[float], Optional[flo
 
     m1_year, m1_month = _prev_month(m2_year, m2_month)
 
-    holdout_start = date(m1_year, m1_month, 1)
-    holdout_end = date(m2_year, m2_month, calendar.monthrange(m2_year, m2_month)[1])
+    m1_start = date(m1_year, m1_month, 1)
+    m1_end = date(m1_year, m1_month, calendar.monthrange(m1_year, m1_month)[1])
+    m2_start = date(m2_year, m2_month, 1)
+    m2_end = date(m2_year, m2_month, calendar.monthrange(m2_year, m2_month)[1])
+
+    holdout_start = m1_start
+    holdout_end = m2_end
 
     bt_train = daily_df[daily_df["ds"] < pd.Timestamp(holdout_start)].copy()
     bt_test = daily_df[
@@ -195,10 +249,17 @@ def _run_backtest(daily_df: pd.DataFrame) -> tuple[Optional[float], Optional[flo
     ].copy()
 
     if len(bt_train) < 30 or bt_test.empty:
-        return None, None, "Insufficient history before the 2-month holdout window for backtesting."
+        return None, None, None, "Insufficient history before the 2-month holdout window for backtesting."
 
     _, _, _, base_daily = _predict_baseline(bt_train, holdout_start, holdout_end)
     baseline_mape = _monthly_mape(bt_test, base_daily)
+
+    sn_daily: list[dict] = []
+    for ms, me in [(m1_start, m1_end), (m2_start, m2_end)]:
+        sn_res = _predict_seasonal_naive(bt_train, ms, me)
+        if sn_res is not None:
+            sn_daily.extend(sn_res[3])
+    seasonal_naive_mape = _monthly_mape(bt_test, sn_daily)
 
     prophet_mape: Optional[float] = None
     note: Optional[str] = None
@@ -208,12 +269,13 @@ def _run_backtest(daily_df: pd.DataFrame) -> tuple[Optional[float], Optional[flo
     except Exception as exc:
         note = f"Prophet backtest failed ({exc}); only baseline MAPE reported."
 
-    return prophet_mape, baseline_mape, note
+    return prophet_mape, baseline_mape, seasonal_naive_mape, note
 
 
 def _compute_forecast(db: Session) -> dict:
     """Prepare data, run backtest + next-month forecast, and return response dict."""
-    target_start, target_end, month_label = _next_calendar_month(date.today())
+    today = date.today()
+    target_start, target_end, month_label = _next_calendar_month(today)
     daily_df = _load_daily_sales(db)
     num_days = len(daily_df)
 
@@ -225,7 +287,14 @@ def _compute_forecast(db: Session) -> dict:
             "upper": None,
             "model_used": "insufficient_data",
             "daily": [],
-            "backtest": {"prophet_mape": None, "baseline_mape": None},
+            "recent_actuals": [],
+            "same_month_last_year_total": None,
+            "current_month_so_far_total": None,
+            "backtest": {
+                "prophet_mape": None,
+                "baseline_mape": None,
+                "seasonal_naive_mape": None,
+            },
             "notes": (
                 f"At least {MIN_DAYS_REQUIRED} days of sales data are required to generate a forecast "
                 f"(currently {num_days} day(s) available)."
@@ -233,7 +302,7 @@ def _compute_forecast(db: Session) -> dict:
         }
 
     notes_parts: list[str] = []
-    prophet_mape, baseline_mape, bt_note = _run_backtest(daily_df)
+    prophet_mape, baseline_mape, seasonal_naive_mape, bt_note = _run_backtest(daily_df)
     if bt_note:
         notes_parts.append(bt_note)
 
@@ -250,6 +319,34 @@ def _compute_forecast(db: Session) -> dict:
             f"Prophet unavailable or failed to fit ({exc}); fell back to 3-month daily average baseline."
         )
 
+    notes_parts.append("Note: Current data is synthetic, so real-world forecast error will be higher.")
+
+    # Recent 90 days of actuals for dashboard chart
+    recent_90 = daily_df.tail(90)
+    recent_actuals = [
+        {"date": row["ds"].strftime("%Y-%m-%d"), "actual": round(float(row["y"]), 2)}
+        for _, row in recent_90.iterrows()
+    ]
+
+    # Same calendar month last year total
+    ly_year = target_start.year - 1
+    ly_month = target_start.month
+    ly_start = date(ly_year, ly_month, 1)
+    ly_end = date(ly_year, ly_month, calendar.monthrange(ly_year, ly_month)[1])
+    ly_df = daily_df[
+        (daily_df["ds"] >= pd.Timestamp(ly_start)) & (daily_df["ds"] <= pd.Timestamp(ly_end))
+    ]
+    same_month_last_year_total = (
+        round(float(ly_df["y"].sum()), 2) if not ly_df.empty and float(ly_df["y"].sum()) > 0 else None
+    )
+
+    # Current calendar month so far total
+    cur_month_start = today.replace(day=1)
+    cur_df = daily_df[
+        (daily_df["ds"] >= pd.Timestamp(cur_month_start)) & (daily_df["ds"] <= pd.Timestamp(today))
+    ]
+    current_month_so_far_total = round(float(cur_df["y"].sum()), 2) if not cur_df.empty else None
+
     return {
         "month": month_label,
         "predicted_total": total,
@@ -257,9 +354,13 @@ def _compute_forecast(db: Session) -> dict:
         "upper": hi,
         "model_used": model_used,
         "daily": daily,
+        "recent_actuals": recent_actuals,
+        "same_month_last_year_total": same_month_last_year_total,
+        "current_month_so_far_total": current_month_so_far_total,
         "backtest": {
             "prophet_mape": prophet_mape,
             "baseline_mape": baseline_mape,
+            "seasonal_naive_mape": seasonal_naive_mape,
         },
         "notes": " ".join(notes_parts),
     }
