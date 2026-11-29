@@ -1,7 +1,7 @@
 # Project Checklist
 
 ## Phase 1: Forms + DB
-- [ ] 1. Backend setup + DB models
+- [x] 1. Backend setup + DB models
 - [ ] 2. CRUD API endpoints + validation
 - [ ] 3. Seed data script
 - [ ] 4. Frontend setup + Suppliers page
