@@ -9,3 +9,31 @@ Format per entry:
 
 Update ONLY when a full phase is successfully completed and tested. Never after individual steps or runs.
 -->
+
+## Phase 1 — 2026-11-29
+
+- **What was built:** Full data-entry layer for a garment-shop bookkeeping app — backend API + database models, Pydantic validation, seed data, and a React frontend with five working pages (Purchases, Sales, Expenses, Suppliers, Entries).
+- **Key files created/changed:**
+  - `backend/app/models.py` — 6 SQLAlchemy models: `Supplier`, `Purchase`, `PurchaseItem`, `SalesEntry`, `SalesItem`, `Expense`
+  - `backend/app/schemas.py` — Pydantic Create/Update/Response schemas with validation (no negatives, no future dates, `amount_paid ≤ bill_total`, partial requires `amount_paid`)
+  - `backend/app/services/calculations.py` — `compute_line_total`, `compute_bill_total`, `validate_and_resolve_payment`, `compute_sales_warning`, `apply_date_range`
+  - `backend/app/routers/` — `suppliers.py`, `purchases.py`, `sales.py`, `expenses.py` (full CRUD, `?from=&to=` filters)
+  - `backend/app/main.py` — FastAPI app with CORS for `localhost:5173`
+  - `backend/scripts/seed_data.py` — `--reset` flag, 5 suppliers, 7 purchases, 14 sales entries, 7 expenses
+  - `frontend/src/api/client.js` — fetch wrapper + `suppliersApi`, `purchasesApi`, `salesApi`, `expensesApi`
+  - `frontend/src/pages/` — `Purchases.jsx`, `Sales.jsx`, `Expenses.jsx`, `Suppliers.jsx`, `Entries.jsx`
+  - `frontend/src/components/` — `Layout.jsx`, `DateQuickPicker.jsx`, `AlertBanner.jsx`, `EditPurchaseModal.jsx`, `EditSalesModal.jsx`, `EditExpenseModal.jsx`
+  - `frontend/src/utils/format.js` — `formatINR`, `getTodayStr`, `getYesterdayStr`
+  - `README.md`, `AGENT_RULES.md`, `CHECKLIST.md`, `PROGRESS.md`, `ERROR_LOG.md`, `.gitignore`
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset   # optional: reset + seed
+  uvicorn app.main:app --reload         # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                           # http://localhost:5173
+  ```

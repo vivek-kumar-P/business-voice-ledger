@@ -6,8 +6,8 @@
 - [x] 3. Seed data script
 - [x] 4. Frontend setup + Suppliers page
 - [x] 5. Purchases tab
-- [ ] 6. Sales + Expenses tabs
-- [ ] 7. Entries list + README
+- [x] 6. Sales + Expenses tabs
+- [x] 7. Entries list + README
 
 ## Phase 2: Dashboard
 - [ ] Dashboard charts and summaries from DB data (answering all questions in Section 8)

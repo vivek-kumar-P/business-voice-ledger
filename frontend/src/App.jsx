@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
-import ComingSoon from "./pages/ComingSoon";
+import Entries from "./pages/Entries";
 import Expenses from "./pages/Expenses";
 import Purchases from "./pages/Purchases";
 import Sales from "./pages/Sales";
@@ -16,7 +16,7 @@ export default function App() {
           <Route path="sales" element={<Sales />} />
           <Route path="expenses" element={<Expenses />} />
           <Route path="suppliers" element={<Suppliers />} />
-          <Route path="entries" element={<ComingSoon title="Entries" />} />
+          <Route path="entries" element={<Entries />} />
         </Route>
       </Routes>
     </BrowserRouter>
