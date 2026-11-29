@@ -1,0 +1,59 @@
+const API_BASE = "http://127.0.0.1:8000";
+
+function formatErrorDetail(detail) {
+  if (!detail) return "Request failed.";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((err) => {
+        const loc = Array.isArray(err.loc) ? err.loc.slice(1).join(".") : "";
+        return loc ? `${loc}: ${err.msg}` : err.msg;
+      })
+      .join("; ");
+  }
+  return "Request failed.";
+}
+
+async function request(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Could not reach the backend API at http://127.0.0.1:8000.");
+  }
+
+  if (res.status === 204) {
+    return null;
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(formatErrorDetail(data?.detail));
+  }
+  return data;
+}
+
+export const suppliersApi = {
+  list: () => request("/suppliers"),
+  create: (payload) =>
+    request("/suppliers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  update: (id, payload) =>
+    request(`/suppliers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  remove: (id) =>
+    request(`/suppliers/${id}`, {
+      method: "DELETE",
+    }),
+};
+
+export default { request, suppliersApi };
