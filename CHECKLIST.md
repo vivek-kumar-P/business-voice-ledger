@@ -28,7 +28,9 @@
 - [x] 2. Frontend login + protected routes
 
 ## Phase 6: Portfolio polish
-- [ ] README, screenshots, demo video, architecture diagram
+- [x] 1. Code cleanup + automated tests
+- [x] 2. README + architecture diagram + docs
+- [ ] 3. Screenshots, demo video, GitHub push (done by me)
 
 ## Phase 7: Deployment
 - [ ] Postgres, HTTPS, live link

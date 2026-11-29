@@ -31,6 +31,7 @@ from app.services.calculations import compute_line_total
 # ---------------------------------------------------------------------------
 
 def _apply_date_filter(query, col, from_date: Optional[date], to_date: Optional[date]):
+    """Filter a SQLAlchemy query by optional inclusive start and end dates."""
     if from_date:
         query = query.filter(col >= from_date)
     if to_date:
@@ -83,6 +84,7 @@ def get_summary(
     category: Optional[str] = None,
     user_id: int = 0,
 ) -> dict:
+    """Compute sales, purchases, expenses, profit, and payment split for a period."""
     # --- Total Sales ---
     sq = db.query(func.sum(SalesEntry.total_sales).label("ts")).filter(SalesEntry.user_id == user_id)
     sq = _apply_date_filter(sq, SalesEntry.entry_date, from_date, to_date)
@@ -164,6 +166,7 @@ def get_compare(
     category: Optional[str] = None,
     user_id: int = 0,
 ) -> dict:
+    """Compare current period KPIs against the immediately preceding period."""
     eff_to = to_date or date.today()
     eff_from = from_date or eff_to.replace(day=1)
 
@@ -217,6 +220,7 @@ def get_sales_trend(
     group: str,  # "day" | "week" | "month"
     user_id: int = 0,
 ) -> list[dict]:
+    """Aggregate sales totals by day, week, or month for a user."""
     q = db.query(SalesEntry.entry_date, SalesEntry.total_sales).filter(SalesEntry.user_id == user_id)
     q = _apply_date_filter(q, SalesEntry.entry_date, from_date, to_date)
     rows = q.order_by(SalesEntry.entry_date).all()
@@ -257,6 +261,7 @@ def get_top_suppliers(
     category: Optional[str] = None,
     user_id: int = 0,
 ) -> list[dict]:
+    """Return top suppliers ranked by total purchase spend in the period."""
     items_q = (
         db.query(
             Purchase.supplier_id,
@@ -320,6 +325,7 @@ def get_top_items(
     category: Optional[str] = None,
     user_id: int = 0,
 ) -> dict:
+    """Return top purchased items and categories ranked by spend."""
     q = (
         db.query(
             PurchaseItem.item_name,
@@ -441,6 +447,7 @@ def get_expense_breakdown(
     to_date: Optional[date],
     user_id: int = 0,
 ) -> list[dict]:
+    """Return total expenses grouped by category for the period."""
     q = (
         db.query(
             Expense.category,

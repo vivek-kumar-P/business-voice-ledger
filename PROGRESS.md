@@ -110,3 +110,42 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   cd E:\business-voice-ledger\frontend
   npm run dev                           # http://localhost:5173/dashboard
   ```
+
+## Phase 5 — 2026-11-29
+
+- **What was built:** Full login/auth layer with per-user data isolation — bcrypt password hashing, PyJWT tokens (7-day expiry), three auth endpoints, `get_current_user` dependency protecting all routes, per-user DB scoping across every table, and a React auth UI with login/register pages, protected routes, and a "Try demo account" shortcut.
+- **Key files created/changed:**
+  - `backend/app/models.py` — added `User` model; `user_id` FK + index on `Supplier`, `Purchase`, `SalesEntry`, `Expense`; supplier name unique per user (not globally)
+  - `backend/app/schemas.py` — added `UserRegister`, `UserLogin`, `UserResponse`, `TokenResponse`
+  - `backend/app/services/auth.py` — NEW: `hash_password`, `verify_password`, `create_access_token`, `get_current_user` dependency
+  - `backend/app/routers/auth.py` — NEW: `POST /auth/register`, `POST /auth/login` (JSON + OAuth2 form), `GET /auth/me`
+  - `backend/app/routers/suppliers.py`, `purchases.py`, `sales.py`, `expenses.py`, `dashboard.py`, `voice.py`, `forecast.py` — all endpoints protected with `get_current_user`; every query filtered by `user_id`; 404 (not 403) for other users' records
+  - `backend/app/services/dashboard.py` — all 8 service functions accept and filter by `user_id`
+  - `backend/app/services/voice.py` — supplier matching and Whisper prompt scoped per user
+  - `backend/app/services/forecast.py` — forecast cache changed from single global to `dict[int, dict]` keyed by `user_id`
+  - `backend/app/main.py` — registered `auth` router; custom OpenAPI schema injects OAuth2 password-flow for `/docs` Authorize button
+  - `backend/scripts/seed_data.py` — creates demo user (`demo@ledger.app / demo1234`, shop "Sri Lakshmi Textiles") and seeds all 24-month data under that user; supports `--user EMAIL` flag
+  - `frontend/src/context/AuthContext.jsx` — NEW: `AuthProvider`, `useAuth` hook, `login`/`register`/`logout`/`expireSession`, localStorage persistence, cross-tab sync
+  - `frontend/src/api/client.js` — attaches `Authorization: Bearer <token>` to every request (JSON + FormData); global 401 handler calls `expireSession` → redirects to `/login`
+  - `frontend/src/pages/Login.jsx` — NEW: centered card, email/password form, "Try demo account" button, session-expired banner, frontend validation
+  - `frontend/src/pages/Register.jsx` — NEW: 5-field form with inline field errors and backend error display, mobile-friendly
+  - `frontend/src/components/ProtectedRoute.jsx` — NEW: `ProtectedRoute` (unauthenticated → `/login`) + `PublicOnlyRoute` (authenticated → `/dashboard`)
+  - `frontend/src/App.jsx` — all app routes wrapped in `ProtectedRoute`; `/login` and `/register` in `PublicOnlyRoute`; 401 handler wired via `useEffect`
+  - `frontend/src/main.jsx` — wrapped in `<AuthProvider>`
+  - `frontend/src/components/Layout.jsx` — shows shop name + user name in sidebar; Logout button clears auth and navigates to `/login`
+- **How to run/test:**
+  ```powershell
+  # Terminal 1 — backend
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  python scripts\seed_data.py --reset --months 24   # creates demo user
+  uvicorn app.main:app --reload                      # http://127.0.0.1:8000/docs
+
+  # Terminal 2 — frontend
+  cd E:\business-voice-ledger\frontend
+  npm run dev                                        # http://localhost:5173
+  ```
+  - Demo login: `demo@ledger.app / demo1234` (or use the "Try demo account" button)
+  - Register a new account at `/register`
+  - Unauthenticated users are redirected to `/login`; logged-in users visiting `/login` go to `/dashboard`
+  - User isolation: User B cannot see, edit, or delete User A's data (returns 404)

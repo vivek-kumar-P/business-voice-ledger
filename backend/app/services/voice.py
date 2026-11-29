@@ -406,6 +406,7 @@ def match_supplier(
 
 
 def _get_deepseek_client() -> OpenAI:
+    """Create an OpenAI-compatible client configured for DeepSeek."""
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(
@@ -416,6 +417,7 @@ def _get_deepseek_client() -> OpenAI:
 
 
 def _call_deepseek(text: str) -> dict[str, Any]:
+    """Send raw transcript text to DeepSeek and return parsed JSON object."""
     client = _get_deepseek_client()
     try:
         response = client.chat.completions.create(
@@ -473,6 +475,7 @@ def _call_deepseek(text: str) -> dict[str, Any]:
 
 
 def _append_unique(target: list[str], item: Optional[str]) -> None:
+    """Append item to target list if non-empty and not already present."""
     if item and item not in target:
         target.append(item)
 
@@ -483,6 +486,7 @@ def _validate_with_schema(
     missing_fields: list[str],
     confidence_notes: list[str],
 ) -> None:
+    """Validate extracted draft payload against a Pydantic schema and record gaps."""
     try:
         schema_cls.model_validate(payload)
     except ValidationError as exc:
@@ -515,6 +519,7 @@ _ITEM_CATEGORY_KEYWORDS = (
 
 
 def _infer_category(item_name: Optional[str], current_category: Optional[str]) -> Optional[str]:
+    """Infer garment item category from item_name if not already provided."""
     if current_category and str(current_category).strip():
         return str(current_category).strip()
     if not item_name:
@@ -720,6 +725,7 @@ def parse_voice_text(text: str, db: Session, user_id: int) -> dict[str, Any]:
 
 
 def _get_groq_client() -> OpenAI:
+    """Create an OpenAI-compatible client configured for Groq Whisper."""
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(
@@ -730,6 +736,7 @@ def _get_groq_client() -> OpenAI:
 
 
 def _build_whisper_prompt(db: Session, user_id: int) -> str:
+    """Build a Whisper bias prompt from the user's supplier names and domain terms."""
     supplier_names = [
         name
         for (name,) in db.query(models.Supplier.name)

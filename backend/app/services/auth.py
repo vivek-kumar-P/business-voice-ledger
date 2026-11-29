@@ -23,6 +23,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 def _get_jwt_secret() -> str:
+    """Return JWT_SECRET from environment or raise 500 if unconfigured."""
     secret = os.getenv("JWT_SECRET", "").strip()
     if not secret:
         raise HTTPException(
