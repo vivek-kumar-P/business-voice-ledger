@@ -16,7 +16,7 @@
 
 ## Phase 3: Voice Input
 - [x] 1. Text → JSON extraction API (DeepSeek)
-- [ ] 2. Audio → text (Groq Whisper)
+- [x] 2. Audio → text (Groq Whisper)
 - [ ] 3. Voice UI: mic button + editable review + save
 
 ## Phase 4: ML Forecast

@@ -16,7 +16,7 @@ function formatErrorDetail(detail) {
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (options.body && !headers["Content-Type"]) {
+  if (options.body && !(options.body instanceof FormData) && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -144,4 +144,20 @@ export const dashboardApi = {
   insights:         (params) => request(`/dashboard/insights${buildDashboardQuery(params)}`),
 };
 
-export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi };
+export const voiceApi = {
+  parse: (text) =>
+    request("/voice/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  parseAudio: (audioBlob, filename = "recording.webm") => {
+    const formData = new FormData();
+    formData.append("file", audioBlob, filename);
+    return request("/voice/parse-audio", {
+      method: "POST",
+      body: formData,
+    });
+  },
+};
+
+export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi, voiceApi };

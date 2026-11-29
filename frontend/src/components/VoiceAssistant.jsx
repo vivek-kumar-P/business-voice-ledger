@@ -1,0 +1,466 @@
+import { useEffect, useRef, useState } from "react";
+import { suppliersApi, voiceApi } from "../api/client";
+import { formatINR } from "../utils/format";
+import AlertBanner from "./AlertBanner";
+import ExpenseForm, { formatExpenseCategory } from "./ExpenseForm";
+import PurchaseForm from "./PurchaseForm";
+import SalesForm from "./SalesForm";
+
+const MAX_RECORDING_SECONDS = 60;
+
+function formatTimer(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function deduplicateNotes(notes) {
+  if (!Array.isArray(notes)) return [];
+  const result = [];
+  for (const raw of notes) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const norm = text.toLowerCase().replace(/[^a-z0-9\s]/g, "");
+    const isDuplicate = result.some((existing) => {
+      const exNorm = existing.toLowerCase().replace(/[^a-z0-9\s]/g, "");
+      if (exNorm === norm) return true;
+      if (exNorm.includes(norm) || norm.includes(exNorm)) return true;
+      // Check high word overlap for similar notes (e.g. two notes about amount_paid / half payment)
+      const wordsA = new Set(norm.split(/\s+/).filter((w) => w.length > 3));
+      const wordsB = new Set(exNorm.split(/\s+/).filter((w) => w.length > 3));
+      if (wordsA.size > 0 && wordsB.size > 0) {
+        let overlap = 0;
+        for (const w of wordsA) {
+          if (wordsB.has(w)) overlap += 1;
+        }
+        const ratio = overlap / Math.min(wordsA.size, wordsB.size);
+        if (ratio >= 0.65) return true;
+      }
+      return false;
+    });
+    if (!isDuplicate) result.push(text);
+  }
+  return result;
+}
+
+export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [loadingText, setLoadingText] = useState("Understanding…");
+  const [error, setError] = useState(null);
+
+  const [transcript, setTranscript] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [activeType, setActiveType] = useState("purchase");
+  const [suppliers, setSuppliers] = useState([]);
+
+  const mediaRecorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef = useRef(null);
+  const cancelledRef = useRef(false);
+
+  // Load suppliers when modal opens
+  useEffect(() => {
+    if (!modalOpen) return;
+    suppliersApi
+      .list()
+      .then(setSuppliers)
+      .catch(() => {});
+  }, [modalOpen]);
+
+  // Allow sidebar "Voice entry" item to open the modal in "Type instead" / ready state
+  useEffect(() => {
+    if (openTrigger > 0) {
+      setError(null);
+      setModalOpen(true);
+    }
+  }, [openTrigger]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      clearInterval(timerRef.current);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  function stopStream() {
+    clearInterval(timerRef.current);
+    timerRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }
+
+  async function startRecording() {
+    setError(null);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setError("Microphone recording is not supported in this browser. Use 'Type instead' below.");
+      setModalOpen(true);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      chunksRef.current = [];
+      cancelledRef.current = false;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          chunksRef.current.push(e.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stopStream();
+        setRecording(false);
+        if (cancelledRef.current) return;
+
+        const blob = new Blob(chunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+        if (blob.size === 0) {
+          setError("No audio was captured. Please try again or type your entry below.");
+          setModalOpen(true);
+          return;
+        }
+
+        setModalOpen(true);
+        setLoading(true);
+        setLoadingText("Understanding…");
+        setError(null);
+        try {
+          const res = await voiceApi.parseAudio(blob, "recording.webm");
+          setTranscript(res.transcript || "");
+          setDraft(res.draft || null);
+          setActiveType(res.draft?.type || "purchase");
+        } catch (err) {
+          setError(err.message || "Could not process audio.");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setElapsedSec(0);
+
+      timerRef.current = setInterval(() => {
+        setElapsedSec((prev) => {
+          const next = prev + 1;
+          if (next >= MAX_RECORDING_SECONDS) {
+            if (mediaRecorderRef.current?.state === "recording") {
+              mediaRecorderRef.current.stop();
+            }
+          }
+          return next;
+        });
+      }, 1000);
+    } catch (err) {
+      stopStream();
+      setRecording(false);
+      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+        setError(
+          "Microphone permission was denied. Allow mic access in browser settings or use 'Type instead' below."
+        );
+      } else {
+        setError(`Could not access microphone: ${err.message}. Use 'Type instead' below.`);
+      }
+      setModalOpen(true);
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+      mediaRecorderRef.current.stop();
+    }
+  }
+
+  function cancelRecording() {
+    cancelledRef.current = true;
+    stopRecording();
+    stopStream();
+    setRecording(false);
+    setElapsedSec(0);
+  }
+
+  async function handleParseText(e) {
+    if (e) e.preventDefault();
+    const cleaned = transcript.trim();
+    if (!cleaned) {
+      setError("Please speak or type an entry first.");
+      return;
+    }
+
+    setLoading(true);
+    setLoadingText("Understanding…");
+    setError(null);
+    try {
+      const parsed = await voiceApi.parse(cleaned);
+      setDraft(parsed);
+      setActiveType(parsed.type || "purchase");
+    } catch (err) {
+      setError(err.message || "Failed to parse text.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleDiscard() {
+    setModalOpen(false);
+    setDraft(null);
+    setTranscript("");
+    setError(null);
+    setLoading(false);
+  }
+
+  async function handleSaved(saved) {
+    let banner = "Voice entry saved.";
+    if (activeType === "purchase") {
+      banner = `Voice purchase saved for ${saved.supplier_name || "supplier"} (${formatINR(saved.bill_total)}).`;
+    } else if (activeType === "sales") {
+      banner = `Voice ${saved.period_type} sales saved for ${saved.entry_date} (${formatINR(saved.total_sales)}).`;
+    } else if (activeType === "expense") {
+      banner = `Voice ${formatExpenseCategory(saved.category)} expense saved (${formatINR(saved.amount)}).`;
+    }
+
+    handleDiscard();
+    if (onSuccessBanner) {
+      onSuccessBanner(banner);
+    }
+    window.dispatchEvent(new CustomEvent("ledger:entry-saved"));
+  }
+
+  const hints = deduplicateNotes(draft?.confidence_notes);
+  const missingFields = Array.isArray(draft?.missing_fields) ? draft.missing_fields : [];
+
+  return (
+    <>
+      {/* Floating Mic / Recording Pill (bottom-right on all pages) */}
+      <div className="fixed right-4 bottom-4 z-40 flex items-center gap-2 sm:right-6 sm:bottom-6">
+        {recording ? (
+          <div className="flex items-center gap-3 rounded-full border border-rose-300 bg-rose-600 px-4 py-2.5 text-white shadow-lg">
+            <span className="relative flex h-3 w-3">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-white" />
+            </span>
+            <span className="text-sm font-semibold tabular-nums">
+              {formatTimer(elapsedSec)} / 1:00
+            </span>
+            <button
+              type="button"
+              onClick={stopRecording}
+              className="rounded-full bg-white px-3 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50"
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              onClick={cancelRecording}
+              aria-label="Cancel recording"
+              className="rounded-full px-1.5 py-0.5 text-sm font-bold text-white/90 hover:bg-rose-700"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={startRecording}
+            aria-label="Record voice entry"
+            title="Tap to record voice entry"
+            className="flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-indigo-700 active:scale-95"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-6 w-6"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" />
+              <path d="M19 11a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.08A7 7 0 0 0 19 11Z" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {/* Voice Review / Type-Instead Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-t-2xl bg-slate-50 shadow-2xl sm:rounded-2xl">
+            {/* Modal Header */}
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Voice Entry</h2>
+                <p className="text-xs text-slate-500">
+                  Review, edit any field, and confirm before saving.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDiscard}
+                className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            <div className="space-y-4 p-4 sm:p-6">
+              <AlertBanner type="error">{error}</AlertBanner>
+
+              {/* Transcript / Type Instead Box */}
+              <form
+                onSubmit={handleParseText}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-sm font-semibold text-slate-800">
+                    {draft ? "Transcript (editable)" : "Speak or type your entry"}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalOpen(false);
+                      startRecording();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    🎙 Record audio
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <textarea
+                    rows={2}
+                    value={transcript}
+                    onChange={(e) => setTranscript(e.target.value)}
+                    placeholder='e.g. "Kal Mahalaxmi Textile se 50 piece cotton shirt 250 mein udhaar liya"'
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {draft ? "Re-parse" : "Parse text"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Loading State */}
+              {loading && (
+                <div className="flex items-center justify-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-6 text-sm font-medium text-indigo-800">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+                  <span>{loadingText}</span>
+                </div>
+              )}
+
+              {/* Draft Review */}
+              {!loading && draft && (
+                <div className="space-y-4">
+                  {/* Type Selector */}
+                  <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+                    <span className="text-sm font-medium text-slate-700">
+                      Entry type:
+                    </span>
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-1">
+                      {["purchase", "sales", "expense"].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setActiveType(t)}
+                          className={`rounded-md px-4 py-1.5 text-sm font-medium capitalize transition-colors ${
+                            activeType === t
+                              ? "bg-indigo-600 text-white shadow-xs"
+                              : "text-slate-700 hover:text-slate-900"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Missing Fields Summary */}
+                  {missingFields.length > 0 && (
+                    <div className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                      <span className="font-semibold">Missing required fields: </span>
+                      <span>{missingFields.join(", ")}</span>
+                    </div>
+                  )}
+
+                  {/* Yellow Confidence Hints */}
+                  {hints.length > 0 && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                      <div className="mb-1 font-semibold">Notes to verify:</div>
+                      <ul className="list-disc space-y-0.5 pl-5 text-xs sm:text-sm">
+                        {hints.map((note, i) => (
+                          <li key={i}>{note}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Reused Tab Form */}
+                  {activeType === "purchase" && (
+                    <PurchaseForm
+                      suppliers={suppliers}
+                      onSupplierCreated={(created) =>
+                        setSuppliers((prev) => [...prev, created])
+                      }
+                      initialData={draft.type === "purchase" ? draft : null}
+                      missingFields={draft.type === "purchase" ? missingFields : []}
+                      source="voice"
+                      onSaved={handleSaved}
+                      onCancel={handleDiscard}
+                      submitLabel="Save Purchase"
+                    />
+                  )}
+
+                  {activeType === "sales" && (
+                    <SalesForm
+                      initialData={draft.type === "sales" ? draft : null}
+                      missingFields={draft.type === "sales" ? missingFields : []}
+                      source="voice"
+                      onSaved={handleSaved}
+                      onCancel={handleDiscard}
+                      submitLabel="Save Sales"
+                    />
+                  )}
+
+                  {activeType === "expense" && (
+                    <ExpenseForm
+                      initialData={draft.type === "expense" ? draft : null}
+                      missingFields={draft.type === "expense" ? missingFields : []}
+                      source="voice"
+                      onSaved={handleSaved}
+                      onCancel={handleDiscard}
+                      submitLabel="Save Expense"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
