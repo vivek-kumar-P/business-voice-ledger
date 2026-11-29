@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -7,13 +8,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from dotenv import load_dotenv
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from openai import APIConnectionError, APIStatusError, AuthenticationError, OpenAI, RateLimitError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
-from app.services.calculations import compute_sales_warning
+from app.services.calculations import compute_line_total, compute_sales_warning
 
 # Load backend/.env explicitly so it works regardless of working directory
 _ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
@@ -22,6 +23,39 @@ load_dotenv()
 
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-chat"
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_WHISPER_MODEL = "whisper-large-v3-turbo"
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB
+ALLOWED_AUDIO_EXTENSIONS = {".webm", ".wav", ".mp3", ".m4a", ".ogg"}
+_ALLOWED_AUDIO_CONTENT_TYPES = {
+    "audio/webm",
+    "video/webm",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/m4a",
+    "audio/x-m4a",
+    "audio/ogg",
+    "application/ogg",
+}
+_WHISPER_COMMON_TERMS = [
+    "kurti",
+    "saree",
+    "dozen",
+    "pieces",
+    "meters",
+    "udhaar",
+    "hazaar",
+    "lakh",
+    "UPI",
+    "cash",
+    "bijli",
+    "kiraya",
+]
 
 _WEEKDAYS = {
     "monday": 0,
@@ -95,17 +129,19 @@ First detect "type": one of "purchase", "sales", or "expense".
 - "expense": shop operating expenses (rent, salary, electricity, transport, packing, tea_snacks, repairs, other).
 
 Rules:
-1. Convert all Indian number words to plain numbers:
+1. ALWAYS output Roman/English script for ALL text fields (supplier_name, item_name, category, paid_to, notes, date_phrase). Transliterate any Devanagari or Kannada script (e.g. "रवी भाई" -> "Ravi bhai", "कुर्ती" -> "kurti", "साड़ी" -> "saree").
+2. Convert all number words (English, Hindi, Kannada) and non-Latin digits to plain Western numbers:
    - e.g. "sau"=100, "dhai sau"=250, "paanch sau"=500, "hazaar"=1000, "dedh hazaar"=1500, "dhai hazaar"=2500, "lakh"=100000, "1.5 lakh"=150000, "saadhe teen sau"=350, "nooru"=100, "saavira"=1000, "laksha"=100000.
-2. Normalize units for purchase items to one of: "pieces", "meters", "dozen", "bundle" (e.g. "pcs"/"nag"/"piece" -> "pieces", "mtr"/"m" -> "meters", "darjan" -> "dozen").
-3. Do NOT invent or assume missing values that weren't said.
+3. Normalize units for purchase items to one of: "pieces", "meters", "dozen", "bundle" (e.g. "pcs"/"nag"/"piece" -> "pieces", "mtr"/"m" -> "meters", "darjan"/"डजन" -> "dozen"). Ensure price_per_unit matches the item's unit so quantity * price_per_unit equals the true item total (e.g. "3 dozen kurti at 180 per piece" -> quantity: 36, unit: "pieces", price_per_unit: 180).
+4. Set item "category" when obvious from item_name (e.g. kurti -> "kurti", saree -> "saree", shirt -> "shirt", jeans -> "jeans", t-shirt -> "t-shirt", fabric -> "fabric", kurta -> "kurta").
+5. Do NOT invent or assume missing values that weren't said.
    - If a field was not mentioned, set it to null (e.g., if payment_mode isn't mentioned, return null, NOT "cash"; same for any optional field).
    - "missing_fields" must ONLY list REQUIRED fields that are missing or null:
      * purchase: supplier_name, date_phrase, payment_status, amount_paid (ONLY when payment_status is "partial"), and per item: item_name, quantity, unit, price_per_unit. Never list optional fields like bill_no, payment_mode, category, transport_charge, notes.
      * sales: period_type, date_phrase, total_sales, cash_received, online_received. Never list optional fields like num_bills, card_received, credit_given, notes.
      * expense: date_phrase, category, amount. Never list optional fields like payment_mode, paid_to, notes.
-4. Do NOT resolve relative dates yourself. Put the raw date expression (e.g. "today", "yesterday", "aaj", "kal", "parso", "ivattu", "ninne", "monne", "25th", "25 tarik", "3 din pehle", "last Monday", "pichle hafte", "25 Nov", "2026-11-28", or null if not mentioned) in "date_phrase".
-5. Include "confidence_notes" as a list of at most 3 short, user-facing strings ONLY when something is genuinely ambiguous or needs user verification (e.g. "Half payment ('aadha') — verify exact amount paid"). Never include internal/meta notes like "kept as raw date phrase" or "as per instructions". Empty list [] if clear.
+6. Do NOT resolve relative dates yourself. Put the raw date expression transliterated to Roman script (e.g. "today", "yesterday", "aaj", "kal", "parso", "ivattu", "ninne", "monne", "25th", "25 tarik", "3 din pehle", "last Monday", "pichle hafte", "25 Nov", "2026-11-28", or null if not mentioned) in "date_phrase".
+7. Include "confidence_notes" as a list of at most 3 short, simple English strings ONLY when something is genuinely ambiguous or needs user verification (e.g. "Half payment ('aadha') — verify exact amount paid"). Never include internal/meta notes like "kept as raw date phrase" or "as per instructions". Empty list [] if clear.
 
 Return ONLY valid JSON matching the shape for the detected type:
 
@@ -117,6 +153,7 @@ For type = "purchase":
   "bill_no": string or null,
   "payment_status": "paid" | "partial" | "credit" | null,
   "amount_paid": number or null,
+  "payment_fraction": number or null (e.g. 0.5 for "aadha"/"half"/"aadha paisa", 0.3333 for "1/3", 0.25 for "1/4", else null),
   "payment_mode": "cash" | "upi" | "bank" | "cheque" | null,
   "transport_charge": number (default 0),
   "notes": string or null,
@@ -175,6 +212,9 @@ For type = "expense":
 """
 
 
+_DIGIT_TRANSLATION = str.maketrans("०१२३४५६७८९೦೧೨೩೪೫೬೭೮೯", "01234567890123456789")
+
+
 def resolve_date_phrase(
     phrase: Optional[str],
     today: Optional[date] = None,
@@ -184,34 +224,45 @@ def resolve_date_phrase(
         return None, None
 
     today = today or date.today()
-    cleaned = re.sub(r"\s+", " ", phrase.strip().lower())
+    cleaned = re.sub(r"\s+", " ", phrase.strip().translate(_DIGIT_TRANSLATION).lower())
 
     # 1. Today
-    if cleaned in {"today", "aaj", "aj", "ivattu", "indu"}:
+    if cleaned in {"today", "aaj", "aj", "ivattu", "indu", "आज", "आज का", "ಇವತ್ತು", "ಇಂದು"}:
         return today, None
 
-    # 2. Yesterday
-    if cleaned in {"yesterday", "kal", "beeta kal", "ninne"}:
+    # 2. Yesterday (entries are always past, so "kal"/"कल" = yesterday)
+    if cleaned in {"yesterday", "kal", "beeta kal", "ninne", "कल", "बीता कल", "ನಿನ್ನೆ"}:
         return today - timedelta(days=1), None
 
     # 3. Day before yesterday
-    if cleaned in {"day before yesterday", "parso", "parson", "monne"}:
+    if cleaned in {"day before yesterday", "parso", "parson", "monne", "परसों", "परसो", "ಮೊನ್ನೆ"}:
         return today - timedelta(days=2), None
 
     # 4. Last week / pichle hafte -> Monday of last week
-    if cleaned in {"last week", "pichle hafte", "pichle hafta", "pichhla hafta", "gata saptaha"}:
+    if cleaned in {
+        "last week",
+        "pichle hafte",
+        "pichle hafta",
+        "pichhla hafta",
+        "gata saptaha",
+        "पिछले हफ्ते",
+        "पिछला हफ्ता",
+    }:
         start_of_this_week = today - timedelta(days=today.weekday())
         return start_of_this_week - timedelta(days=7), None
 
     # 5. N days ago / N din pehle
-    ago_match = re.fullmatch(r"(\d+)\s+(?:days?|din)\s+(?:ago|pehle|pahle)", cleaned)
+    ago_match = re.fullmatch(
+        r"(\d+)\s+(?:days?|din|दिन)\s+(?:ago|pehle|pahle|पहले)",
+        cleaned,
+    )
     if ago_match:
         days = int(ago_match.group(1))
         return today - timedelta(days=days), None
 
-    # 6. Day-only dates: "25th", "25", "25 tarik", "25 tareekh", "25 ko", "25th ko"
+    # 6. Day-only dates: "25th", "25", "25 tarik", "25 tareekh", "25 ko", "25 तारीख"
     day_only_match = re.fullmatch(
-        r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:tarik|tareekh|tarikh|ko|ne))?",
+        r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:tarik|tareekh|tarikh|तारीख|ko|को|ne))?",
         cleaned,
     )
     if day_only_match:
@@ -432,9 +483,41 @@ def _validate_with_schema(
         for err in exc.errors():
             loc = ".".join(str(part) for part in err.get("loc", [])) or "body"
             _append_unique(missing_fields, loc)
-            err_type = err.get("type", "")
-            if err_type not in {"missing", "int_type", "float_type", "string_type", "literal_error"}:
-                _append_unique(confidence_notes, f"{loc}: {err.get('msg')}")
+            if err.get("type") == "value_error":
+                msg = str(err.get("msg", "")).removeprefix("Value error, ").strip()
+                if msg:
+                    _append_unique(confidence_notes, msg)
+
+
+_ITEM_CATEGORY_KEYWORDS = (
+    ("t-shirt", "t-shirt"),
+    ("tshirt", "t-shirt"),
+    ("tee", "t-shirt"),
+    ("kurti", "kurti"),
+    ("kurta", "kurta"),
+    ("saree", "saree"),
+    ("sari", "saree"),
+    ("shirt", "shirt"),
+    ("jeans", "jeans"),
+    ("legging", "leggings"),
+    ("dupatta", "dupatta"),
+    ("trouser", "trouser"),
+    ("fabric", "fabric"),
+    ("kapda", "fabric"),
+    ("cloth", "fabric"),
+)
+
+
+def _infer_category(item_name: Optional[str], current_category: Optional[str]) -> Optional[str]:
+    if current_category and str(current_category).strip():
+        return str(current_category).strip()
+    if not item_name:
+        return None
+    lower = item_name.lower()
+    for kw, cat in _ITEM_CATEGORY_KEYWORDS:
+        if kw in lower:
+            return cat
+    return None
 
 
 _INTERNAL_NOTE_PATTERNS = (
@@ -483,7 +566,12 @@ def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
     else:
         confidence_notes = []
 
-    resolved_date, date_note = resolve_date_phrase(raw.get("date_phrase"))
+    date_phrase = raw.get("date_phrase")
+    if not date_phrase or not str(date_phrase).strip():
+        resolved_date = date.today()
+        date_note: Optional[str] = "Date not mentioned — set to today"
+    else:
+        resolved_date, date_note = resolve_date_phrase(str(date_phrase))
     _append_unique(confidence_notes, date_note)
     date_str = resolved_date.isoformat() if resolved_date else None
 
@@ -498,7 +586,7 @@ def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
         items_out = [
             {
                 "item_name": item.get("item_name"),
-                "category": item.get("category"),
+                "category": _infer_category(item.get("item_name"), item.get("category")),
                 "quantity": item.get("quantity"),
                 "unit": item.get("unit"),
                 "price_per_unit": item.get("price_per_unit"),
@@ -528,6 +616,36 @@ def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
             "source": "voice",
             "items": items_out,
         }
+        payment_fraction = raw.get("payment_fraction")
+        if (
+            draft["payment_status"] == "partial"
+            and draft["amount_paid"] is None
+            and isinstance(payment_fraction, (int, float))
+            and 0 < float(payment_fraction) < 1
+            and items_out
+            and all(
+                isinstance(it.get("quantity"), (int, float))
+                and isinstance(it.get("price_per_unit"), (int, float))
+                for it in items_out
+            )
+        ):
+            items_sum = sum(
+                compute_line_total(
+                    it["quantity"],
+                    it["price_per_unit"],
+                    it.get("discount") or 0,
+                    it.get("gst_percent") or 0,
+                )
+                for it in items_out
+            )
+            bill_total = round(items_sum + float(draft["transport_charge"] or 0), 2)
+            if bill_total > 0:
+                draft["amount_paid"] = round(bill_total * float(payment_fraction), 2)
+                _append_unique(
+                    confidence_notes,
+                    f"Calculated amount_paid ({draft['amount_paid']}) from bill total ({bill_total}); please verify.",
+                )
+
         _validate_with_schema(schemas.PurchaseCreate, draft, missing_fields, confidence_notes)
         if draft["payment_status"] == "partial" and draft["amount_paid"] is None:
             _append_unique(missing_fields, "amount_paid")
@@ -592,3 +710,94 @@ def parse_voice_text(text: str, db: Session) -> dict[str, Any]:
     draft["missing_fields"] = missing_fields
     draft["confidence_notes"] = _clean_confidence_notes(confidence_notes)
     return draft
+
+
+def _get_groq_client() -> OpenAI:
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="GROQ_API_KEY is not configured in backend/.env.",
+        )
+    return OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, timeout=60.0)
+
+
+def _build_whisper_prompt(db: Session) -> str:
+    supplier_names = [
+        name for (name,) in db.query(models.Supplier.name).order_by(models.Supplier.name).all() if name
+    ]
+    terms = supplier_names + _WHISPER_COMMON_TERMS
+    return ", ".join(terms)[:500]
+
+
+def transcribe_audio(file: UploadFile, db: Session) -> dict[str, Any]:
+    """Transcribe an uploaded audio file using Groq Whisper (whisper-large-v3-turbo)."""
+    ext = Path(file.filename or "").suffix.lower()
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if ext not in ALLOWED_AUDIO_EXTENSIONS and content_type not in _ALLOWED_AUDIO_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported audio format. Allowed formats: webm, wav, mp3, m4a, ogg.",
+        )
+
+    audio_bytes = file.file.read(MAX_AUDIO_BYTES + 1)
+    if len(audio_bytes) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded audio file is empty.",
+        )
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Audio file exceeds the 10 MB size limit.",
+        )
+
+    client = _get_groq_client()
+    prompt = _build_whisper_prompt(db)
+
+    audio_buffer = io.BytesIO(audio_bytes)
+    audio_buffer.name = file.filename or "audio.webm"
+
+    try:
+        result = client.audio.transcriptions.create(
+            model=GROQ_WHISPER_MODEL,
+            file=audio_buffer,
+            prompt=prompt,
+            response_format="verbose_json",
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Groq authentication failed: {exc}",
+        ) from exc
+    except RateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Groq rate limit exceeded: {exc}",
+        ) from exc
+    except (APIConnectionError, APIStatusError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Groq Whisper API request failed: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Unexpected error calling Groq Whisper API: {exc}",
+        ) from exc
+
+    text = (getattr(result, "text", None) or "").strip()
+    if not text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Audio appears to be silent or empty; no speech detected.",
+        )
+
+    language = getattr(result, "language", None)
+    duration = getattr(result, "duration", None)
+
+    return {
+        "text": text,
+        "language": language,
+        "duration_sec": round(float(duration), 2) if duration is not None else None,
+    }

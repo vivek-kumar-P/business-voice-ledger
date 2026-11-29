@@ -15,7 +15,7 @@
 - [x] 3. Filters, month comparison, summary text
 
 ## Phase 3: Voice Input
-- [ ] 1. Text → JSON extraction API (DeepSeek)
+- [x] 1. Text → JSON extraction API (DeepSeek)
 - [ ] 2. Audio → text (Groq Whisper)
 - [ ] 3. Voice UI: mic button + editable review + save
 
