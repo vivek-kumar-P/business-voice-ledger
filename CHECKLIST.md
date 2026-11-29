@@ -11,7 +11,7 @@
 
 ## Phase 2: Dashboard
 - [x] 1. Extended seed data + dashboard summary API
-- [ ] 2. Dashboard page: KPI cards + charts
+- [x] 2. Dashboard page: KPI cards + charts
 - [ ] 3. Filters, month comparison, summary text
 
 ## Phase 3: Voice Input

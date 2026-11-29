@@ -5,22 +5,22 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
-  LineChart,
-  Line,
 } from "recharts";
-import { dashboardApi } from "../api/client";
+import { dashboardApi, suppliersApi } from "../api/client";
 import { formatINR, formatLocalDate } from "../utils/format";
 
 // ─── Colour palette ───────────────────────────────────────────────────────────
 const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#84cc16"];
-const PROFIT_POS = "#10b981";
-const PROFIT_NEG = "#ef4444";
+
+const CATEGORIES = ["shirt", "saree", "kurta", "fabric", "jeans", "other"];
 
 // ─── Period helpers ───────────────────────────────────────────────────────────
 function todayStr() {
@@ -65,8 +65,8 @@ function daysBetween(from, to) {
 
 function autoGroup(from, to) {
   const days = daysBetween(from, to);
-  if (days <= 31)  return "day";
-  if (days <= 90)  return "week";
+  if (days <= 31) return "day";
+  if (days <= 90) return "week";
   return "month";
 }
 
@@ -92,12 +92,13 @@ function Empty({ text = "No data for this period." }) {
   );
 }
 
-function WidgetCard({ title, children, className = "" }) {
+function WidgetCard({ title, action, children, className = "" }) {
   return (
     <div className={`rounded-xl border border-slate-200 bg-white shadow-xs ${className}`}>
-      {title && (
-        <div className="border-b border-slate-100 px-5 py-3">
-          <h3 className="text-sm font-semibold text-slate-700">{title}</h3>
+      {(title || action) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
+          {title && <h3 className="text-sm font-semibold text-slate-700">{title}</h3>}
+          {action}
         </div>
       )}
       <div className="p-5">{children}</div>
@@ -105,78 +106,177 @@ function WidgetCard({ title, children, className = "" }) {
   );
 }
 
-// INR tooltip formatter for Recharts
 function inrFormatter(value) {
   return [formatINR(value), ""];
 }
 
 function inrTickFormatter(value) {
   if (value >= 1_00_000) return `₹${(value / 1_00_000).toFixed(1)}L`;
-  if (value >= 1_000)   return `₹${(value / 1_000).toFixed(0)}K`;
+  if (value >= 1_000) return `₹${(value / 1_000).toFixed(0)}K`;
   return `₹${value}`;
 }
 
 // ─── KPI Card ─────────────────────────────────────────────────────────────────
 
-function KpiCard({ label, value, loading, colorClass = "text-slate-900" }) {
+function KpiCard({ label, value, change, loading, colorClass = "text-slate-900" }) {
+  const renderDelta = () => {
+    if (change === null || change === undefined) {
+      return <span className="text-xs text-slate-400">No prior data</span>;
+    }
+    if (change === 0) {
+      return <span className="text-xs font-medium text-slate-500">0.0% vs prev</span>;
+    }
+    const isUp = change > 0;
+    return (
+      <span className={`text-xs font-semibold ${isUp ? "text-emerald-600" : "text-red-600"}`}>
+        {isUp ? "↑" : "↓"} {Math.abs(change).toFixed(1)}%{" "}
+        <span className="font-normal text-slate-400">vs prev</span>
+      </span>
+    );
+  };
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
       {loading ? (
-        <div className="mt-2 h-7 w-28 animate-pulse rounded-md bg-slate-100" />
+        <div className="mt-2 space-y-2">
+          <div className="h-7 w-28 animate-pulse rounded-md bg-slate-100" />
+          <div className="h-3 w-20 animate-pulse rounded bg-slate-100" />
+        </div>
       ) : (
-        <p className={`mt-1 text-2xl font-bold ${colorClass}`}>{formatINR(value)}</p>
+        <>
+          <p className={`mt-1 text-2xl font-bold ${colorClass}`}>{formatINR(value)}</p>
+          <div className="mt-1">{renderDelta()}</div>
+        </>
       )}
     </div>
   );
 }
 
-// ─── Period Selector ──────────────────────────────────────────────────────────
+// ─── Insights Card ────────────────────────────────────────────────────────────
+
+function InsightsCard({ params }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!params.from || !params.to) return;
+    setLoading(true);
+    dashboardApi.insights(params)
+      .then(setData)
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [params.from, params.to, params.supplier_id, params.category]);
+
+  return (
+    <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-5 py-4">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold text-indigo-900">This period at a glance</span>
+      </div>
+      {loading ? (
+        <div className="mt-2 h-5 w-3/4 animate-pulse rounded bg-indigo-100" />
+      ) : data?.sentences?.length ? (
+        <p className="mt-1.5 text-sm leading-relaxed text-indigo-950">
+          {data.summary_text}
+        </p>
+      ) : (
+        <p className="mt-1.5 text-sm text-indigo-700/70">Select a date range to view insights.</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Period + Filter Bar ──────────────────────────────────────────────────────
 
 const PERIODS = [
-  { id: "week",    label: "This week" },
-  { id: "month",   label: "This month" },
+  { id: "week", label: "This week" },
+  { id: "month", label: "This month" },
   { id: "3months", label: "Last 3 months" },
-  { id: "year",    label: "This year" },
-  { id: "custom",  label: "Custom" },
+  { id: "year", label: "This year" },
+  { id: "custom", label: "Custom" },
 ];
 
-function PeriodSelector({ period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo }) {
+function FilterBar({
+  period,
+  setPeriod,
+  customFrom,
+  setCustomFrom,
+  customTo,
+  setCustomTo,
+  suppliers,
+  supplierId,
+  setSupplierId,
+  category,
+  setCategory,
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {PERIODS.map((p) => (
-        <button
-          key={p.id}
-          onClick={() => setPeriod(p.id)}
-          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-            period === p.id
-              ? "bg-indigo-600 text-white"
-              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-          }`}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {PERIODS.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => setPeriod(p.id)}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+              period === p.id
+                ? "bg-indigo-600 text-white"
+                : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+        {period === "custom" && (
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={customFrom}
+              max={customTo || todayStr()}
+              onChange={(e) => setCustomFrom(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+            />
+            <span className="text-slate-400">→</span>
+            <input
+              type="date"
+              value={customTo}
+              min={customFrom}
+              max={todayStr()}
+              onChange={(e) => setCustomTo(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Supplier & Category dropdowns */}
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Filter by supplier"
+          value={supplierId}
+          onChange={(e) => setSupplierId(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
         >
-          {p.label}
-        </button>
-      ))}
-      {period === "custom" && (
-        <div className="flex items-center gap-2">
-          <input
-            type="date"
-            value={customFrom}
-            max={customTo || todayStr()}
-            onChange={(e) => setCustomFrom(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
-          />
-          <span className="text-slate-400">→</span>
-          <input
-            type="date"
-            value={customTo}
-            min={customFrom}
-            max={todayStr()}
-            onChange={(e) => setCustomTo(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-      )}
+          <option value="">All Suppliers</option>
+          {suppliers.map((s) => (
+            <option key={s.id} value={String(s.id)}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="">All Categories</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c.charAt(0).toUpperCase() + c.slice(1)}
+            </option>
+          ))}
+        </select>
+      </div>
     </div>
   );
 }
@@ -184,15 +284,16 @@ function PeriodSelector({ period, setPeriod, customFrom, setCustomFrom, customTo
 // ─── Widget: Sales Trend ──────────────────────────────────────────────────────
 
 function SalesTrendWidget({ params }) {
-  const [data, setData]       = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!params.from || !params.to) return;
     setLoading(true);
     setError(null);
     const group = autoGroup(params.from, params.to);
-    dashboardApi.salesTrend({ ...params, group })
+    dashboardApi.salesTrend({ from: params.from, to: params.to, group })
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -232,12 +333,11 @@ function SalesTrendWidget({ params }) {
 function PaymentSplitWidget({ summary, loading }) {
   const data = useMemo(() => {
     if (!summary) return [];
-    const entries = [
-      { name: "Cash",   value: summary.cash_total   },
-      { name: "Online", value: summary.online_total  },
-      { name: "Card",   value: summary.card_total    },
+    return [
+      { name: "Cash", value: summary.cash_total },
+      { name: "Online", value: summary.online_total },
+      { name: "Card", value: summary.card_total },
     ].filter((d) => d.value > 0);
-    return entries;
   }, [summary]);
 
   return (
@@ -266,22 +366,22 @@ function PaymentSplitWidget({ summary, loading }) {
 // ─── Widget: Top Suppliers Bar ────────────────────────────────────────────────
 
 function TopSuppliersWidget({ params }) {
-  const [data, setData]       = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!params.from || !params.to) return;
     setLoading(true);
     setError(null);
     dashboardApi.topSuppliers({ ...params, limit: 5 })
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [params.from, params.to]);
+  }, [params.from, params.to, params.supplier_id, params.category]);
 
   const chartData = useMemo(() => {
     if (!data) return [];
-    // Shorten names for axis
     return data.map((r) => ({
       name: r.supplier_name.length > 18 ? r.supplier_name.slice(0, 16) + "…" : r.supplier_name,
       amount: r.total_amount,
@@ -310,23 +410,24 @@ function TopSuppliersWidget({ params }) {
 // ─── Widget: Top Categories Bar ───────────────────────────────────────────────
 
 function TopCategoriesWidget({ params }) {
-  const [data, setData]       = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!params.from || !params.to) return;
     setLoading(true);
     setError(null);
     dashboardApi.topItems({ ...params, limit: 10 })
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [params.from, params.to]);
+  }, [params.from, params.to, params.supplier_id, params.category]);
 
   const chartData = useMemo(() => {
     if (!data?.category_totals) return [];
     return data.category_totals.map((r) => ({
-      name: r.category ? (r.category.charAt(0).toUpperCase() + r.category.slice(1)) : "Other",
+      name: r.category ? r.category.charAt(0).toUpperCase() + r.category.slice(1) : "Other",
       amount: r.total_amount,
     }));
   }, [data]);
@@ -353,14 +454,15 @@ function TopCategoriesWidget({ params }) {
 // ─── Widget: Expense Breakdown Donut ─────────────────────────────────────────
 
 function ExpenseBreakdownWidget({ params }) {
-  const [data, setData]       = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!params.from || !params.to) return;
     setLoading(true);
     setError(null);
-    dashboardApi.expenseBreakdown(params)
+    dashboardApi.expenseBreakdown({ from: params.from, to: params.to })
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -397,19 +499,19 @@ function ExpenseBreakdownWidget({ params }) {
 
 // ─── Widget: Supplier Dues Table ──────────────────────────────────────────────
 
-function SupplierDuesWidget() {
-  const [data, setData]       = useState(null);
+function SupplierDuesWidget({ supplierId, category }) {
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
-    dashboardApi.supplierDues()
+    dashboardApi.supplierDues({ supplier_id: supplierId, category })
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [supplierId, category]);
 
   return (
     <WidgetCard title="Supplier Dues (all-time)">
@@ -443,14 +545,139 @@ function SupplierDuesWidget() {
   );
 }
 
+// ─── Widget: Item Price History ───────────────────────────────────────────────
+
+function ItemPriceHistoryWidget() {
+  const [itemNames, setItemNames] = useState([]);
+  const [search, setSearch] = useState("");
+  const [selectedItem, setSelectedItem] = useState("");
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    dashboardApi.itemNames()
+      .then((names) => {
+        setItemNames(names || []);
+        if (names?.length) setSelectedItem(names[0]);
+      })
+      .catch(() => setItemNames([]));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    setLoading(true);
+    dashboardApi.itemPriceHistory(selectedItem)
+      .then((rows) => setHistory(rows || []))
+      .catch(() => setHistory([]))
+      .finally(() => setLoading(false));
+  }, [selectedItem]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return itemNames;
+    return itemNames.filter((name) => name.toLowerCase().includes(q));
+  }, [itemNames, search]);
+
+  // Keep selectedItem in sync when search narrows down options
+  useEffect(() => {
+    if (filteredItems.length > 0 && !filteredItems.includes(selectedItem)) {
+      setSelectedItem(filteredItems[0]);
+    }
+  }, [filteredItems, selectedItem]);
+
+  // Pivot history into [{ date, [supplierName]: price_per_unit }]
+  const { chartData, supplierNames } = useMemo(() => {
+    const supSet = new Set();
+    const byDate = {};
+    for (const row of history) {
+      supSet.add(row.supplier_name);
+      if (!byDate[row.date]) byDate[row.date] = { date: row.date };
+      byDate[row.date][row.supplier_name] = row.price_per_unit;
+    }
+    const sorted = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
+    return { chartData: sorted, supplierNames: Array.from(supSet) };
+  }, [history]);
+
+  const selectorControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="text"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search item…"
+        aria-label="Search purchased item"
+        className="w-44 rounded-lg border border-slate-300 px-3 py-1 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+      />
+      <select
+        aria-label="Select item for price history"
+        value={selectedItem}
+        onChange={(e) => setSelectedItem(e.target.value)}
+        className="max-w-xs rounded-lg border border-slate-300 bg-white px-3 py-1 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+      >
+        {filteredItems.length === 0 ? (
+          <option value="">No matching items</option>
+        ) : (
+          filteredItems.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))
+        )}
+      </select>
+    </div>
+  );
+
+  return (
+    <WidgetCard title="Item Price History (₹ / unit)" action={selectorControls}>
+      {loading ? <Spinner /> : chartData.length === 0 ? (
+        <Empty text="No purchase price history for this item." />
+      ) : (
+        <ResponsiveContainer width="100%" height={280}>
+          <LineChart data={chartData} margin={{ top: 8, right: 20, left: 0, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+            <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748b" }} />
+            <YAxis tickFormatter={inrTickFormatter} tick={{ fontSize: 11, fill: "#64748b" }} width={64} />
+            <Tooltip formatter={(v, name) => [formatINR(v), name]} labelStyle={{ color: "#1e293b", fontWeight: 600 }} />
+            <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+            {supplierNames.map((supName, i) => (
+              <Line
+                key={supName}
+                type="monotone"
+                dataKey={supName}
+                name={supName}
+                stroke={COLORS[i % COLORS.length]}
+                strokeWidth={2.5}
+                dot={{ r: 4 }}
+                connectNulls
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      )}
+    </WidgetCard>
+  );
+}
+
 // ─── Main Dashboard Page ──────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const [period, setPeriod]         = useState("month");
+  const [period, setPeriod] = useState("month");
   const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo]     = useState(todayStr());
-  const [summary, setSummary]       = useState(null);
+  const [customTo, setCustomTo] = useState(todayStr());
+
+  const [suppliers, setSuppliers] = useState([]);
+  const [supplierId, setSupplierId] = useState("");
+  const [category, setCategory] = useState("");
+
+  const [compareData, setCompareData] = useState(null);
   const [sumLoading, setSumLoading] = useState(true);
+
+  // Load suppliers for the filter dropdown once
+  useEffect(() => {
+    suppliersApi.list()
+      .then((list) => setSuppliers(list || []))
+      .catch(() => setSuppliers([]));
+  }, []);
 
   // Resolve effective from/to from selected period
   const { from, to } = useMemo(() => {
@@ -458,20 +685,31 @@ export default function Dashboard() {
     return periodRange(period);
   }, [period, customFrom, customTo]);
 
-  // Params object passed to all child widgets
-  const params = useMemo(() => ({ from, to }), [from, to]);
+  // Unified filter params passed to widgets
+  const params = useMemo(
+    () => ({
+      from,
+      to,
+      supplier_id: supplierId ? Number(supplierId) : undefined,
+      category: category || undefined,
+    }),
+    [from, to, supplierId, category]
+  );
 
-  // Summary fetch (drives KPI cards + payment split)
-  const fetchSummary = useCallback(() => {
+  // Fetch current + previous period summary & % changes
+  const fetchCompare = useCallback(() => {
     if (period === "custom" && (!customFrom || !customTo)) return;
     setSumLoading(true);
-    dashboardApi.summary({ from, to })
-      .then(setSummary)
-      .catch(() => setSummary(null))
+    dashboardApi.compare(params)
+      .then(setCompareData)
+      .catch(() => setCompareData(null))
       .finally(() => setSumLoading(false));
-  }, [from, to]);
+  }, [period, customFrom, customTo, params]);
 
-  useEffect(() => { fetchSummary(); }, [fetchSummary]);
+  useEffect(() => { fetchCompare(); }, [fetchCompare]);
+
+  const summary = compareData?.current || null;
+  const changes = compareData?.changes || {};
 
   const profitColor = summary
     ? summary.net_profit >= 0 ? "text-emerald-600" : "text-red-600"
@@ -485,25 +723,53 @@ export default function Dashboard() {
         <p className="mt-0.5 text-sm text-slate-500">Business at a glance</p>
       </div>
 
-      {/* Period selector */}
-      <PeriodSelector
+      {/* Period selector + Supplier/Category filters */}
+      <FilterBar
         period={period} setPeriod={setPeriod}
         customFrom={customFrom} setCustomFrom={setCustomFrom}
         customTo={customTo} setCustomTo={setCustomTo}
+        suppliers={suppliers}
+        supplierId={supplierId} setSupplierId={setSupplierId}
+        category={category} setCategory={setCategory}
       />
 
-      {/* KPI cards */}
+      {/* Rule-based summary insights */}
+      <InsightsCard params={params} />
+
+      {/* KPI cards with period comparison */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <KpiCard label="Total Sales"     value={summary?.total_sales}     loading={sumLoading} />
-        <KpiCard label="Total Purchases" value={summary?.total_purchases} loading={sumLoading} />
-        <KpiCard label="Total Expenses"  value={summary?.total_expenses}  loading={sumLoading} />
+        <KpiCard
+          label="Total Sales"
+          value={summary?.total_sales}
+          change={changes.total_sales}
+          loading={sumLoading}
+        />
+        <KpiCard
+          label="Total Purchases"
+          value={summary?.total_purchases}
+          change={changes.total_purchases}
+          loading={sumLoading}
+        />
+        <KpiCard
+          label="Total Expenses"
+          value={summary?.total_expenses}
+          change={changes.total_expenses}
+          loading={sumLoading}
+        />
         <KpiCard
           label="Net Profit"
           value={summary?.net_profit}
+          change={changes.net_profit}
           loading={sumLoading}
           colorClass={profitColor}
         />
-        <KpiCard label="Customer Dues"   value={summary?.customer_dues}   loading={sumLoading} colorClass="text-amber-600" />
+        <KpiCard
+          label="Customer Dues"
+          value={summary?.customer_dues}
+          change={changes.customer_dues}
+          loading={sumLoading}
+          colorClass="text-amber-600"
+        />
       </div>
 
       {/* Row 1: Sales trend (wide) + Payment split */}
@@ -523,8 +789,11 @@ export default function Dashboard() {
       {/* Row 3: Expense breakdown + Supplier dues table */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ExpenseBreakdownWidget params={params} />
-        <SupplierDuesWidget />
+        <SupplierDuesWidget supplierId={params.supplier_id} category={params.category} />
       </div>
+
+      {/* Row 4: Item price history */}
+      <ItemPriceHistoryWidget />
     </div>
   );
 }

@@ -125,18 +125,23 @@ function buildDashboardQuery(params = {}) {
   if (params.group) qs.set("group", params.group);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.item_name) qs.set("item_name", params.item_name);
+  if (params.supplier_id) qs.set("supplier_id", String(params.supplier_id));
+  if (params.category) qs.set("category", params.category);
   const query = qs.toString();
   return query ? `?${query}` : "";
 }
 
 export const dashboardApi = {
   summary:          (params) => request(`/dashboard/summary${buildDashboardQuery(params)}`),
+  compare:          (params) => request(`/dashboard/compare${buildDashboardQuery(params)}`),
   salesTrend:       (params) => request(`/dashboard/sales-trend${buildDashboardQuery(params)}`),
   topSuppliers:     (params) => request(`/dashboard/top-suppliers${buildDashboardQuery(params)}`),
   topItems:         (params) => request(`/dashboard/top-items${buildDashboardQuery(params)}`),
-  supplierDues:     ()       => request("/dashboard/supplier-dues"),
+  supplierDues:     (params) => request(`/dashboard/supplier-dues${buildDashboardQuery(params)}`),
   expenseBreakdown: (params) => request(`/dashboard/expense-breakdown${buildDashboardQuery(params)}`),
+  itemNames:        ()       => request("/dashboard/item-names"),
   itemPriceHistory: (item)   => request(`/dashboard/item-price-history${buildDashboardQuery({ item_name: item })}`),
+  insights:         (params) => request(`/dashboard/insights${buildDashboardQuery(params)}`),
 };
 
 export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi };
