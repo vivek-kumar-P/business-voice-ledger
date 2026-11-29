@@ -2,7 +2,7 @@
 
 ## Phase 1: Forms + DB
 - [x] 1. Backend setup + DB models
-- [ ] 2. CRUD API endpoints + validation
+- [x] 2. CRUD API endpoints + validation
 - [ ] 3. Seed data script
 - [ ] 4. Frontend setup + Suppliers page
 - [ ] 5. Purchases tab
