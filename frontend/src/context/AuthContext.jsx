@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { API_BASE } from "../api/client";
 
 const AuthContext = createContext(null);
 
@@ -44,7 +45,7 @@ export function AuthProvider({ children }) {
   }, [_persist]);
 
   const login = useCallback(async (email, password) => {
-    const res = await fetch("http://127.0.0.1:8000/auth/login", {
+    const res = await fetch(`${API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
@@ -64,7 +65,7 @@ export function AuthProvider({ children }) {
   }, [_persist]);
 
   const register = useCallback(async (name, shop_name, email, password) => {
-    const res = await fetch("http://127.0.0.1:8000/auth/register", {
+    const res = await fetch(`${API_BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, shop_name, email, password }),

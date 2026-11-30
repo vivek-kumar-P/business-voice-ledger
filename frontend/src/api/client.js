@@ -1,4 +1,4 @@
-const API_BASE = "http://127.0.0.1:8000";
+export const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 // --- 401 handler ---
 // Set by AuthProvider at startup; called when any API request returns 401.
@@ -46,7 +46,7 @@ async function request(path, options = {}) {
   try {
     res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   } catch {
-    throw new Error("Could not reach the backend API at http://127.0.0.1:8000.");
+    throw new Error(`Could not reach the backend API at ${API_BASE}.`);
   }
 
   // Handle session expiry globally

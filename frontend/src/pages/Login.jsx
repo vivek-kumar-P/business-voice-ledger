@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
@@ -10,11 +10,35 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error,    setError]    = useState("");
   const [loading,  setLoading]  = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
+  const wakeTimerRef = useRef(null);
 
   // Already logged-in → go to dashboard
   useEffect(() => {
     if (isAuthenticated) navigate("/dashboard", { replace: true });
   }, [isAuthenticated, navigate]);
+
+  useEffect(() => {
+    return () => {
+      if (wakeTimerRef.current) clearTimeout(wakeTimerRef.current);
+    };
+  }, []);
+
+  function startWakeTimer() {
+    setWakingUp(false);
+    if (wakeTimerRef.current) clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = setTimeout(() => {
+      setWakingUp(true);
+    }, 3000);
+  }
+
+  function stopWakeTimer() {
+    if (wakeTimerRef.current) {
+      clearTimeout(wakeTimerRef.current);
+      wakeTimerRef.current = null;
+    }
+    setWakingUp(false);
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -31,12 +55,14 @@ export default function Login() {
     }
 
     setLoading(true);
+    startWakeTimer();
     try {
       await login(email.trim().toLowerCase(), password);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
+      stopWakeTimer();
       setLoading(false);
     }
   }
@@ -44,12 +70,14 @@ export default function Login() {
   async function handleDemo() {
     setError("");
     setLoading(true);
+    startWakeTimer();
     try {
       await login("demo@ledger.app", "demo1234");
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
+      stopWakeTimer();
       setLoading(false);
     }
   }
@@ -87,6 +115,13 @@ export default function Login() {
             {error && (
               <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {error}
+              </div>
+            )}
+
+            {/* Render free-tier cold start notice */}
+            {wakingUp && !error && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Waking up the server, this can take up to a minute…
               </div>
             )}
 
