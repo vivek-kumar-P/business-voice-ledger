@@ -7,7 +7,7 @@ A full-stack bookkeeping, analytics, and sales-forecasting web app for Indian ga
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![Prophet](https://img.shields.io/badge/Forecast-Prophet-orange)
 
-**Live Demo:** https://frontend-plum-nine-pj3g6kuisp.vercel.app/ · **Demo login:** `demo@ledger.app` / `demo1234` *(Render free tier may take ~30–60s to wake on the first request)*
+**Live Demo:** https://business-voice-ledger.vercel.app · **Demo login:** `demo@ledger.app` / `demo1234` *(Render free tier may take ~30–60s to wake on the first request)*
 
 ---
 
