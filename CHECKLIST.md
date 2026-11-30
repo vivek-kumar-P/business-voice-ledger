@@ -39,8 +39,8 @@
 ## Phase 8: Deployment (Vercel + Render + Neon Postgres)
 - [x] 1. Postgres-ready backend + Alembic migrations + seed demo data on Neon
 - [x] 2. Render backend deploy (render.yaml, start command, health check)
-- [ ] 3. Vercel frontend deploy (VITE_API_URL env, SPA rewrites, CORS)
-- [ ] 4. Live end-to-end test (login, voice, scan, dashboard, forecast on phone)
+- [x] 3. Vercel frontend deploy (VITE_API_URL env, SPA rewrites, CORS)
+- [x] 4. Live end-to-end test (login, voice, scan, dashboard, forecast on phone)
 
 ## Phase 9: Android app (Capacitor)
 - [ ] Capacitor Android build

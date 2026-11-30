@@ -7,6 +7,8 @@ A full-stack bookkeeping, analytics, and sales-forecasting web app for Indian ga
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![Prophet](https://img.shields.io/badge/Forecast-Prophet-orange)
 
+**Live Demo:** https://frontend-plum-nine-pj3g6kuisp.vercel.app/ · **Demo login:** `demo@ledger.app` / `demo1234` *(Render free tier may take ~30–60s to wake on the first request)*
+
 ---
 
 ## The Problem
@@ -162,6 +164,15 @@ pytest
 
 ---
 
+## Deployment
+
+- **Frontend:** [Vercel](https://vercel.com) (`frontend/` root, Vite build, SPA rewrites in `frontend/vercel.json`, `VITE_API_URL` pointing to Render).
+- **Backend:** [Render](https://render.com) (`backend/` root via `render.yaml`, `alembic upgrade head && uvicorn app.main:app`, `/health` check, CORS via `FRONTEND_URL`).
+- **Database:** [Neon](https://neon.tech) PostgreSQL (Singapore region), managed with Alembic migrations (`backend/alembic/`).
+- **Cold-start note:** Render's free tier spins down after inactivity; the first request can take up to a minute to wake the server, so `/login` shows *"Waking up the server, this can take up to a minute…"* if a request takes more than 3 seconds.
+
+---
+
 ## Project Structure
 
 ```text
@@ -196,7 +207,7 @@ business-voice-ledger/
 ## Roadmap
 
 - **Phase 7 — Bill Scanning:** ✅ Done — Gemini Flash vision, same review flow as voice, context-based purchase/sales detection, 60 s timeout + fallback model.
-- **Phase 8 — Deployment:** PostgreSQL migration (Neon), HTTPS, Vercel (frontend) + Render (backend), live hosted demo link.
+- **Phase 8 — Deployment:** ✅ Done — Neon PostgreSQL + Alembic, Render backend (`business-voice-ledger-api.onrender.com`), Vercel frontend, live-tested on laptop & phone.
 - **Phase 9 — Android App:** Capacitor build wrapping the React frontend.
 - **Phase 10 — WhatsApp Voice Input:** Send voice notes directly from WhatsApp to log entries (Twilio or Cloud API).
 

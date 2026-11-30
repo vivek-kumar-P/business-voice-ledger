@@ -183,3 +183,29 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   pytest                          # 22 passed
   ```
   - Real scan on `backend/tests/samples/2.jpg` returned `purchase_bill` in ~8.9 s with correct line items, supplier name (Title Case), and cross-check note.
+
+## Phase 8 — 2026-11-30
+
+- **What was built:** Full cloud deployment across Neon Postgres, Render, and Vercel with HTTPS, Alembic migrations, production CORS, and cold-start UX.
+  - **Step 1 — Postgres & Alembic:** Added `postgres://` -> `postgresql+psycopg2://` URL normalization and `pool_pre_ping=True` in `backend/app/database.py`. Added `GET /health` and `FRONTEND_URL` CORS origin in `backend/app/main.py`. Initialized Alembic (`backend/alembic/`) with initial schema migration adjusted for Postgres defaults, migrated Neon (Singapore), and seeded 24 months of demo data.
+  - **Step 2 — Render Backend:** Created `render.yaml` (free Python 3.12.10 web service, `rootDir: backend`, `alembic upgrade head && uvicorn`, `healthCheckPath: /health`). Pinned production packages in `backend/requirements.txt`; skipped `Base.metadata.create_all` on Postgres; added 45 s timeout and `MemoryError`/`TimeoutError` baseline fallback in `backend/app/services/forecast.py`. Live at `https://business-voice-ledger-api.onrender.com`.
+  - **Step 3 — Vercel Frontend:** Updated `frontend/src/api/client.js` and `frontend/src/context/AuthContext.jsx` to use `VITE_API_URL` (fallback `http://127.0.0.1:8000`). Added `frontend/.env.example` and `frontend/vercel.json` SPA rewrites. Added 3 s cold-start banner (*"Waking up the server, this can take up to a minute..."*) in `frontend/src/pages/Login.jsx`.
+  - **Step 4 — Live E2E Verification:** Tested login, voice, bill scan, dashboard, and forecast live on both laptop and phone.
+
+- **Key files created/changed:**
+  - `render.yaml` — NEW: Render Blueprint config
+  - `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/fa1453aadb58_initial_schema.py` — NEW: Alembic migration setup
+  - `backend/app/database.py` — Postgres URL normalization + `pool_pre_ping`
+  - `backend/app/main.py` — `GET /health`, `FRONTEND_URL` CORS, SQLite-only `create_all`
+  - `backend/app/services/forecast.py` — 45 s Prophet timeout + `MemoryError`/`TimeoutError` fallback
+  - `backend/requirements.txt` — pinned production versions + `alembic`, `psycopg2-binary`
+  - `backend/.env.example` — added `NEON_DATABASE_URL`, `FRONTEND_URL`
+  - `frontend/vercel.json` — NEW: SPA rewrites
+  - `frontend/.env.example` — NEW: `VITE_API_URL` placeholder
+  - `frontend/src/api/client.js`, `frontend/src/context/AuthContext.jsx` — `VITE_API_URL` base URL
+  - `frontend/src/pages/Login.jsx` — 3 s Render cold-start wake-up banner
+
+- **How to run/test:**
+  - Backend health: `https://business-voice-ledger-api.onrender.com/health` -> `{"status":"ok"}`
+  - Demo login: `demo@ledger.app / demo1234`
+  - Local tests: `pytest -q` (22 passed) and `npm run build` (passed)
