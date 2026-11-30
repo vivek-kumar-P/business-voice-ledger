@@ -1,6 +1,7 @@
 """Sales forecasting service using Prophet (with 3-month moving-average baseline)."""
 
 import calendar
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import logging
 import threading
 from datetime import date
@@ -16,6 +17,7 @@ logging.getLogger("cmdstanpy").setLevel(logging.WARNING)
 logging.getLogger("prophet").setLevel(logging.WARNING)
 
 MIN_DAYS_REQUIRED = 90
+PROPHET_TIMEOUT_SECONDS = 45.0
 
 _cache_lock = threading.Lock()
 # Per-user forecast cache: {user_id: dict}
@@ -154,7 +156,7 @@ def _predict_seasonal_naive(
     return total, round(total * 0.85, 2), round(total * 1.15, 2), daily
 
 
-def _predict_prophet(
+def _predict_prophet_sync(
     train_df: pd.DataFrame,
     target_start: date,
     target_end: date,
@@ -196,6 +198,24 @@ def _predict_prophet(
     total_lo = round(sum(item["lower"] for item in daily), 2)
     total_hi = round(sum(item["upper"] for item in daily), 2)
     return total, total_lo, total_hi, daily
+
+
+def _predict_prophet(
+    train_df: pd.DataFrame,
+    target_start: date,
+    target_end: date,
+) -> tuple[float, float, float, list[dict]]:
+    """Run Prophet fit/predict with a timeout so low-RAM hosts don't hang."""
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_predict_prophet_sync, train_df, target_start, target_end)
+    try:
+        return future.result(timeout=PROPHET_TIMEOUT_SECONDS)
+    except FuturesTimeoutError as exc:
+        raise TimeoutError(
+            f"Forecast model timed out after {int(PROPHET_TIMEOUT_SECONDS)}s on this server."
+        ) from exc
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def _monthly_mape(actual_df: pd.DataFrame, daily_preds: list[dict]) -> Optional[float]:
@@ -267,6 +287,8 @@ def _run_backtest(
     try:
         _, _, _, prop_daily = _predict_prophet(bt_train, holdout_start, holdout_end)
         prophet_mape = _monthly_mape(bt_test, prop_daily)
+    except (MemoryError, TimeoutError):
+        note = "Prophet backtest exceeded server memory or time limit; only baseline MAPE reported."
     except Exception as exc:
         note = f"Prophet backtest failed ({exc}); only baseline MAPE reported."
 
@@ -312,6 +334,12 @@ def _compute_forecast(db: Session, user_id: int) -> dict:
         model_used = "prophet"
         notes_parts.append(
             f"Trained Prophet (weekly + yearly seasonality, IN holidays) on {num_days} days of sales."
+        )
+    except (MemoryError, TimeoutError):
+        total, lo, hi, daily = _predict_baseline(daily_df, target_start, target_end)
+        model_used = "baseline"
+        notes_parts.append(
+            "Forecast model timed out or exceeded server memory; showing 3-month daily average baseline instead."
         )
     except Exception as exc:
         total, lo, hi, daily = _predict_baseline(daily_df, target_start, target_end)

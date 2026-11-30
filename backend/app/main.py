@@ -6,17 +6,18 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app import models  # noqa: F401 - register SQLAlchemy models on Base.metadata
-from app.database import Base, engine
+from app.database import Base, _is_sqlite, engine
 from app.routers import auth, dashboard, expenses, forecast, purchases, sales, scan, suppliers, voice
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create database tables on application startup (dev/SQLite only).
-    In production Postgres, Alembic handles migrations; create_all is a no-op
-    for existing tables and still creates any genuinely missing ones safely.
+    """Create database tables on startup for local SQLite dev.
+    In production Postgres, Alembic (`alembic upgrade head` in startCommand)
+    handles the schema instead of create_all.
     """
-    Base.metadata.create_all(bind=engine)
+    if _is_sqlite:
+        Base.metadata.create_all(bind=engine)
     yield
 
 

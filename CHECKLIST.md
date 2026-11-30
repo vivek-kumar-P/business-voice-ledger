@@ -37,7 +37,7 @@
 - [x] 2. Scan UI + review + save
 
 ## Phase 8: Deployment (Vercel + Render + Neon Postgres)
-- [ ] 1. Postgres-ready backend + Alembic migrations + seed demo data on Neon
+- [x] 1. Postgres-ready backend + Alembic migrations + seed demo data on Neon
 - [ ] 2. Render backend deploy (render.yaml, start command, health check)
 - [ ] 3. Vercel frontend deploy (VITE_API_URL env, SPA rewrites, CORS)
 - [ ] 4. Live end-to-end test (login, voice, scan, dashboard, forecast on phone)
