@@ -32,8 +32,15 @@
 - [x] 2. README + architecture diagram + docs
 - [ ] 3. Screenshots, demo video, GitHub push (done by me)
 
-## Phase 7: Deployment
+## Phase 7: Bill scanning
+- [ ] 1. Image → draft API (Gemini vision)
+- [ ] 2. Scan UI + review + save
+
+## Phase 8: Deployment (Vercel + Render + Neon Postgres)
 - [ ] Postgres, HTTPS, live link
 
-## Phase 8: WhatsApp/Twilio voice input
+## Phase 9: Android app (Capacitor)
+- [ ] Capacitor Android build
+
+## Phase 10: WhatsApp voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

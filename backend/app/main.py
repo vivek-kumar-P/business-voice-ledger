@@ -5,7 +5,7 @@ from fastapi.openapi.utils import get_openapi
 
 from app import models  # noqa: F401 - register SQLAlchemy models on Base.metadata
 from app.database import Base, engine
-from app.routers import auth, dashboard, expenses, forecast, purchases, sales, suppliers, voice
+from app.routers import auth, dashboard, expenses, forecast, purchases, sales, scan, suppliers, voice
 
 
 @asynccontextmanager
@@ -38,6 +38,7 @@ app.include_router(sales.router)
 app.include_router(expenses.router)
 app.include_router(dashboard.router)
 app.include_router(voice.router)
+app.include_router(scan.router)
 app.include_router(forecast.router)
 
 

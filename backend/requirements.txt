@@ -9,3 +9,5 @@ pandas
 prophet
 bcrypt
 PyJWT
+google-genai
+pillow

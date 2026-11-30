@@ -556,26 +556,33 @@ def _clean_confidence_notes(notes: list[str]) -> list[str]:
     return cleaned
 
 
-def parse_voice_text(text: str, db: Session, user_id: int) -> dict[str, Any]:
-    """Parse spoken/typed ledger text into a validated draft (not saved to DB)."""
-    raw = _call_deepseek(text)
-
+def build_draft_from_extracted(
+    raw: dict[str, Any],
+    db: Session,
+    user_id: int,
+    extra_notes: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Normalize, resolve dates/suppliers, and validate an extracted LLM draft (not saved to DB)."""
     entry_type = raw.get("type")
     if entry_type not in {"purchase", "sales", "expense"}:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not determine entry type from text (got {entry_type!r}).",
+            detail=f"Could not determine entry type from input (got {entry_type!r}).",
         )
 
     # Authoritative required-field check is done via Pydantic validation below
     missing_fields: list[str] = []
+    confidence_notes: list[str] = []
+    for note in extra_notes or []:
+        _append_unique(confidence_notes, note)
+
     raw_notes = raw.get("confidence_notes")
     if isinstance(raw_notes, str):
-        confidence_notes: list[str] = [raw_notes] if raw_notes.strip() else []
+        _append_unique(confidence_notes, raw_notes)
     elif isinstance(raw_notes, list):
-        confidence_notes = [str(n) for n in raw_notes if isinstance(n, str) and n.strip()]
-    else:
-        confidence_notes = []
+        for n in raw_notes:
+            if isinstance(n, str):
+                _append_unique(confidence_notes, n)
 
     date_phrase = raw.get("date_phrase")
     if not date_phrase or not str(date_phrase).strip():
@@ -722,6 +729,12 @@ def parse_voice_text(text: str, db: Session, user_id: int) -> dict[str, Any]:
     draft["missing_fields"] = missing_fields
     draft["confidence_notes"] = _clean_confidence_notes(confidence_notes)
     return draft
+
+
+def parse_voice_text(text: str, db: Session, user_id: int) -> dict[str, Any]:
+    """Parse spoken/typed ledger text into a validated draft (not saved to DB)."""
+    raw = _call_deepseek(text)
+    return build_draft_from_extracted(raw, db, user_id)
 
 
 def _get_groq_client() -> OpenAI:
