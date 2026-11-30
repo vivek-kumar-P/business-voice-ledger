@@ -155,3 +155,30 @@ def test_scan_unclear_image_returns_200_with_helpful_note(client):
     assert body["doc_type"] == "unclear"
     assert body["draft"]["type"] == "unclear"
     assert "Photo is blurry" in body["draft"]["confidence_notes"][0]
+
+
+def test_scan_accepts_jfif_and_handles_timeout_504(client, monkeypatch):
+    from concurrent.futures import TimeoutError as FuturesTimeoutError
+
+    _, headers = register_user(client)
+    img_bytes = _make_image_bytes(fmt="JPEG")
+
+    with patch("app.services.scan._call_gemini_vision", return_value={"doc_type": "unclear", "raw_text": "", "confidence_notes": []}):
+        res_jfif = client.post(
+            "/scan/parse-image",
+            files={"file": ("photo.jfif", img_bytes, "image/jpeg")},
+            headers=headers,
+        )
+    assert res_jfif.status_code == 200
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
+    with patch("app.services.scan.ThreadPoolExecutor") as mock_pool:
+        mock_future = mock_pool.return_value.submit.return_value
+        mock_future.result.side_effect = FuturesTimeoutError()
+        res_timeout = client.post(
+            "/scan/parse-image",
+            files={"file": ("bill.jpeg", img_bytes, "image/jpeg")},
+            headers=headers,
+        )
+    assert res_timeout.status_code == 504
+    assert res_timeout.json()["detail"] == "Scanning took too long, please try again"

@@ -1,7 +1,9 @@
-import base64
 import io
 import json
+import logging
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from pathlib import Path
 from typing import Any, Optional
 
@@ -9,11 +11,14 @@ from dotenv import load_dotenv
 from fastapi import HTTPException, UploadFile, status
 from google import genai
 from google.genai import errors as genai_errors
+from google.genai import types
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app.services.calculations import compute_line_total
 from app.services.voice import _clean_confidence_notes, build_draft_from_extracted
+
+logger = logging.getLogger("uvicorn.error")
 
 # Load backend/.env explicitly so it works regardless of working directory
 _ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
@@ -21,12 +26,14 @@ load_dotenv(dotenv_path=_ENV_PATH)
 load_dotenv()
 
 DEFAULT_GEMINI_MODEL = "gemini-3.7-flash"
+GEMINI_TIMEOUT_SECONDS = 60.0
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB
 MAX_IMAGE_SIDE = 1600
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".webp"}
 _ALLOWED_IMAGE_CONTENT_TYPES = {
     "image/jpeg",
     "image/jpg",
+    "image/pjpeg",
     "image/png",
     "image/webp",
 }
@@ -150,7 +157,10 @@ def _get_gemini_client() -> genai.Client:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="GEMINI_API_KEY is not configured in backend/.env.",
         )
-    return genai.Client(api_key=api_key)
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=int(GEMINI_TIMEOUT_SECONDS * 1000)),
+    )
 
 
 def _get_gemini_model() -> str:
@@ -207,24 +217,60 @@ def _prepare_image(file: UploadFile) -> tuple[bytes, str]:
         ) from exc
 
 
-def _call_gemini_vision(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
-    """Send resized bill image to Gemini Vision and return parsed JSON object."""
-    client = _get_gemini_client()
-    model_name = _get_gemini_model()
-    b64_image = base64.b64encode(image_bytes).decode("ascii")
+def _strip_json_fences(raw_content: str) -> str:
+    """Strip accidental markdown code fences around JSON."""
+    text = raw_content.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3:
+            return "\n".join(lines[1:-1]).strip()
+    return text
 
-    try:
-        interaction = client.interactions.create(
+
+def _generate_content_with_timeout(
+    client: genai.Client,
+    model_name: str,
+    image_bytes: bytes,
+    mime_type: str,
+) -> str:
+    """Call Gemini generate_content in a worker thread with a hard 60s timeout."""
+    def _call():
+        return client.models.generate_content(
             model=model_name,
-            system_instruction=_SCAN_SYSTEM_PROMPT,
-            input=[
-                {"type": "image", "data": b64_image, "mime_type": mime_type},
-                {"type": "text", "text": "Extract all bookkeeping data from this bill or receipt photo."},
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                "Extract all bookkeeping data from this bill or receipt photo.",
             ],
-            generation_config={"temperature": 0.1},
-            store=False,
+            config=types.GenerateContentConfig(
+                system_instruction=_SCAN_SYSTEM_PROMPT,
+                response_mime_type="application/json",
+                temperature=0.1,
+            ),
         )
+
+    started = time.monotonic()
+    logger.info(
+        "Gemini scan started (model=%s, bytes=%d, mime=%s)",
+        model_name,
+        len(image_bytes),
+        mime_type,
+    )
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_call)
+    try:
+        response = future.result(timeout=GEMINI_TIMEOUT_SECONDS)
+    except FuturesTimeoutError as exc:
+        elapsed = time.monotonic() - started
+        executor.shutdown(wait=False, cancel_futures=True)
+        logger.warning("Gemini scan timed out after %.2fs (model=%s)", elapsed, model_name)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Scanning took too long, please try again",
+        ) from exc
     except genai_errors.ClientError as exc:
+        elapsed = time.monotonic() - started
+        executor.shutdown(wait=False)
+        logger.warning("Gemini scan client error after %.2fs: %s", elapsed, exc)
         code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
         if code in (401, 403):
             raise HTTPException(
@@ -241,36 +287,56 @@ def _call_gemini_vision(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
             detail=f"Gemini API request failed: {exc}",
         ) from exc
     except (genai_errors.ServerError, genai_errors.APIError) as exc:
+        elapsed = time.monotonic() - started
+        executor.shutdown(wait=False)
+        logger.warning("Gemini scan API error after %.2fs: %s", elapsed, exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Gemini API request failed: {exc}",
         ) from exc
     except Exception as exc:
+        elapsed = time.monotonic() - started
+        executor.shutdown(wait=False)
+        logger.warning("Gemini scan unexpected error after %.2fs: %s", elapsed, exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Unexpected error calling Gemini API: {exc}",
         ) from exc
+    else:
+        elapsed = time.monotonic() - started
+        executor.shutdown(wait=False)
+        logger.info("Gemini scan finished in %.2fs (model=%s)", elapsed, model_name)
 
-    raw_content = (getattr(interaction, "output_text", None) or "").strip()
+    raw_content = (getattr(response, "text", None) or "").strip()
     if not raw_content:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Gemini returned an empty response.",
         )
+    return raw_content
 
-    # Strip accidental markdown fences if present
-    if raw_content.startswith("```"):
-        lines = raw_content.splitlines()
-        if len(lines) >= 3:
-            raw_content = "\n".join(lines[1:-1]).strip()
 
-    try:
-        parsed = json.loads(raw_content)
-    except json.JSONDecodeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Gemini returned invalid JSON: {exc}",
-        ) from exc
+def _call_gemini_vision(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
+    """Send resized bill image to Gemini Vision and return parsed JSON object (retries once on bad JSON)."""
+    client = _get_gemini_client()
+    model_name = _get_gemini_model()
+
+    last_exc: Optional[json.JSONDecodeError] = None
+    for attempt in range(2):
+        raw_content = _generate_content_with_timeout(client, model_name, image_bytes, mime_type)
+        cleaned = _strip_json_fences(raw_content)
+        try:
+            parsed = json.loads(cleaned)
+            break
+        except json.JSONDecodeError as exc:
+            last_exc = exc
+            if attempt == 0:
+                logger.warning("Gemini returned invalid JSON on attempt 1, retrying once: %s", exc)
+                continue
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Gemini returned invalid JSON: {last_exc}",
+            ) from last_exc
 
     if not isinstance(parsed, dict):
         raise HTTPException(
