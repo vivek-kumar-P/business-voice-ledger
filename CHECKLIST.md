@@ -43,7 +43,11 @@
 - [x] 4. Live end-to-end test (login, voice, scan, dashboard, forecast on phone)
 
 ## Phase 9: Android app (Capacitor)
-- [ ] Capacitor Android build
+- [x] 1. Capacitor setup + Android project
+- [ ] 2. Native permissions: mic + camera (bill scan)
+- [ ] 3. App icon, splash screen, app name
+- [ ] 4. Build + test on my phone
+- [ ] 5. Signed release APK + GitHub Release
 
 ## Phase 10: WhatsApp voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

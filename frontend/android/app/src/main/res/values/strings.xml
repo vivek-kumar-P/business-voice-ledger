@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Voice Ledger</string>
+    <string name="title_activity_main">Voice Ledger</string>
+    <string name="package_name">com.vivek.voiceledger</string>
+    <string name="custom_url_scheme">com.vivek.voiceledger</string>
+</resources>
