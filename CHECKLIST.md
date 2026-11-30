@@ -33,8 +33,8 @@
 - [ ] 3. Screenshots, demo video, GitHub push (done by me)
 
 ## Phase 7: Bill scanning
-- [ ] 1. Image → draft API (Gemini vision)
-- [ ] 2. Scan UI + review + save
+- [x] 1. Image → draft API (Gemini vision)
+- [x] 2. Scan UI + review + save
 
 ## Phase 8: Deployment (Vercel + Render + Neon Postgres)
 - [ ] Postgres, HTTPS, live link

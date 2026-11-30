@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AlertBanner from "./AlertBanner";
+import ScanAssistant from "./ScanAssistant";
 import VoiceAssistant from "./VoiceAssistant";
 
 const NAV_ITEMS = [
@@ -19,6 +20,7 @@ export default function Layout() {
 
   const [menuOpen,    setMenuOpen]    = useState(false);
   const [voiceTrigger, setVoiceTrigger] = useState(0);
+  const [scanTrigger,  setScanTrigger]  = useState(0);
   const [voiceSuccess, setVoiceSuccess] = useState(null);
 
   function handleLogout() {
@@ -89,6 +91,19 @@ export default function Layout() {
             <span>🎙</span>
             <span>Voice entry</span>
           </button>
+
+          {/* Scan bill button */}
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setScanTrigger((n) => n + 1);
+            }}
+            className="mt-1.5 flex w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+          >
+            <span>📷</span>
+            <span>Scan bill</span>
+          </button>
         </nav>
 
         {/* User + Logout — pinned to bottom of sidebar */}
@@ -129,6 +144,11 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
+
+      <ScanAssistant
+        openTrigger={scanTrigger}
+        onSuccessBanner={(msg) => setVoiceSuccess(msg)}
+      />
 
       <VoiceAssistant
         openTrigger={voiceTrigger}

@@ -104,7 +104,7 @@ def test_scan_purchase_bill_resizes_reuses_voice_and_crosschecks_total(client):
 
     captured_dims: list[tuple[int, int]] = []
 
-    def _fake_gemini(image_bytes: bytes, mime_type: str):
+    def _fake_gemini(image_bytes: bytes, mime_type: str, shop_name: str = ""):
         with Image.open(io.BytesIO(image_bytes)) as sent:
             captured_dims.append(sent.size)
         return mocked_gemini
@@ -126,6 +126,7 @@ def test_scan_purchase_bill_resizes_reuses_voice_and_crosschecks_total(client):
 
     draft = body["draft"]
     assert draft["type"] == "purchase"
+    assert draft["source"] == "scan"
     assert draft["supplier_id"] == sup_id
     assert draft["new_supplier"] is False
     assert draft["purchase_date"] == "2026-11-28"

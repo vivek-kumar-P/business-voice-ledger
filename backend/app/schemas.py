@@ -114,7 +114,7 @@ class PurchaseBase(BaseModel):
     payment_mode: Optional[str] = None
     transport_charge: float = Field(default=0, ge=0)
     notes: Optional[str] = None
-    source: Literal["form", "voice"] = "form"
+    source: Literal["form", "voice", "scan"] = "form"
 
     @field_validator("purchase_date")
     @classmethod
@@ -135,7 +135,7 @@ class PurchaseUpdate(BaseModel):
     payment_mode: Optional[str] = None
     transport_charge: Optional[float] = Field(default=None, ge=0)
     notes: Optional[str] = None
-    source: Optional[Literal["form", "voice"]] = None
+    source: Optional[Literal["form", "voice", "scan"]] = None
     items: Optional[list[PurchaseItemCreate]] = Field(default=None, min_length=1)
 
     @field_validator("purchase_date")
@@ -155,7 +155,7 @@ class PurchaseResponse(BaseModel):
     payment_mode: Optional[str] = None
     transport_charge: float
     notes: Optional[str] = None
-    source: Literal["form", "voice"]
+    source: Literal["form", "voice", "scan"]
     items: list[PurchaseItemResponse]
     bill_total: float
     created_at: datetime
@@ -198,7 +198,7 @@ class SalesEntryBase(BaseModel):
     num_bills: Optional[int] = Field(default=None, ge=0)
     returns_amount: float = Field(default=0, ge=0)
     notes: Optional[str] = None
-    source: Literal["form", "voice"] = "form"
+    source: Literal["form", "voice", "scan"] = "form"
 
     @field_validator("entry_date")
     @classmethod
@@ -222,7 +222,7 @@ class SalesEntryUpdate(BaseModel):
     num_bills: Optional[int] = Field(default=None, ge=0)
     returns_amount: Optional[float] = Field(default=None, ge=0)
     notes: Optional[str] = None
-    source: Optional[Literal["form", "voice"]] = None
+    source: Optional[Literal["form", "voice", "scan"]] = None
     items: Optional[list[SalesItemCreate]] = None
 
     @field_validator("entry_date")
@@ -253,7 +253,7 @@ class ExpenseBase(BaseModel):
     paid_to: Optional[str] = None
     is_recurring: bool = False
     notes: Optional[str] = None
-    source: Literal["form", "voice"] = "form"
+    source: Literal["form", "voice", "scan"] = "form"
 
     @field_validator("expense_date")
     @classmethod
@@ -278,7 +278,7 @@ class ExpenseUpdate(BaseModel):
     paid_to: Optional[str] = None
     is_recurring: Optional[bool] = None
     notes: Optional[str] = None
-    source: Optional[Literal["form", "voice"]] = None
+    source: Optional[Literal["form", "voice", "scan"]] = None
 
     @field_validator("expense_date")
     @classmethod

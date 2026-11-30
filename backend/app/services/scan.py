@@ -26,6 +26,7 @@ load_dotenv(dotenv_path=_ENV_PATH)
 load_dotenv()
 
 DEFAULT_GEMINI_MODEL = "gemini-3.7-flash"
+DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash"
 GEMINI_TIMEOUT_SECONDS = 60.0
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB
 MAX_IMAGE_SIDE = 1600
@@ -51,11 +52,12 @@ _DOC_TYPE_MAP: dict[str, tuple[str, str]] = {
 _SCAN_SYSTEM_PROMPT = """You are a structured bookkeeping OCR extractor for an Indian garment/cloth shop.
 Analyze the uploaded photo (which may contain printed and/or handwritten text in English, Hindi/Devanagari, or Kannada) and extract bookkeeping data into a single JSON object.
 
-First detect "doc_type":
-- "purchase_bill": wholesale supplier invoice, purchase bill, stock challan, or goods bill.
-- "sales_slip": daily/weekly sales summary, cash register page, or customer sales slip.
+First detect "doc_type" using the user's own shop name (provided in the prompt) as context:
+- "purchase_bill": bill/invoice issued BY another shop or supplier (set supplier_name to that issuing shop).
+- "sales_slip": bill/slip issued BY the user's own shop (same shop name on the header), or a daily/weekly sales summary / cash register page.
 - "expense_receipt": shop operating expense receipt (rent, salary, electricity/BESCOM, transport/auto/courier, packing, tea/snacks, repairs, other).
 - "unclear": blurry, dark, unreadable, blank, or not a bill/receipt/ledger image.
+Always include one short confidence note explaining why you chose the doc_type (e.g. "Bill from Ravi Textiles -> classified as purchase" or "Issued by your shop -> classified as sales").
 
 Rules:
 1. ALWAYS output Roman/English script for ALL text fields (raw_text, supplier_name, item_name, category, paid_to, notes, date_phrase). Transliterate any Devanagari or Kannada script (e.g. "रवि टेक्सटाइल्स" -> "Ravi Textiles", "कुर्ती" -> "kurti", "ಸೀರೆ" -> "saree").
@@ -168,6 +170,11 @@ def _get_gemini_model() -> str:
     return os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
 
 
+def _get_fallback_model() -> str:
+    """Return the configured fallback Gemini vision model name."""
+    return os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
+
+
 def _prepare_image(file: UploadFile) -> tuple[bytes, str]:
     """Validate uploaded image (jpg/png/webp, <= 8 MB) and resize to max 1600px on longest side."""
     ext = Path(file.filename or "").suffix.lower()
@@ -227,24 +234,44 @@ def _strip_json_fences(raw_content: str) -> str:
     return text
 
 
+class _RetryableModelError(Exception):
+    """Internal marker for 429/503 errors that should trigger the fallback model."""
+
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def _generate_content_with_timeout(
     client: genai.Client,
     model_name: str,
     image_bytes: bytes,
     mime_type: str,
+    shop_name: str,
+    allow_retryable: bool = False,
 ) -> str:
     """Call Gemini generate_content in a worker thread with a hard 60s timeout."""
+    user_prompt = (
+        f"The user's own shop name is '{shop_name}'. "
+        "Extract all bookkeeping data from this bill or receipt photo."
+        if shop_name
+        else "Extract all bookkeeping data from this bill or receipt photo."
+    )
+
     def _call():
         return client.models.generate_content(
             model=model_name,
             contents=[
                 types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-                "Extract all bookkeeping data from this bill or receipt photo.",
+                user_prompt,
             ],
             config=types.GenerateContentConfig(
                 system_instruction=_SCAN_SYSTEM_PROMPT,
                 response_mime_type="application/json",
                 temperature=0.1,
+                thinking_config=types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.MINIMAL
+                ),
             ),
         )
 
@@ -272,6 +299,8 @@ def _generate_content_with_timeout(
         executor.shutdown(wait=False)
         logger.warning("Gemini scan client error after %.2fs: %s", elapsed, exc)
         code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if code == 429 and allow_retryable:
+            raise _RetryableModelError(429, str(exc)) from exc
         if code in (401, 403):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -290,6 +319,9 @@ def _generate_content_with_timeout(
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False)
         logger.warning("Gemini scan API error after %.2fs: %s", elapsed, exc)
+        code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if code == 503 and allow_retryable:
+            raise _RetryableModelError(503, str(exc)) from exc
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Gemini API request failed: {exc}",
@@ -316,14 +348,45 @@ def _generate_content_with_timeout(
     return raw_content
 
 
-def _call_gemini_vision(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
-    """Send resized bill image to Gemini Vision and return parsed JSON object (retries once on bad JSON)."""
+def _call_gemini_vision(
+    image_bytes: bytes,
+    mime_type: str,
+    shop_name: str = "",
+) -> dict[str, Any]:
+    """Send resized bill image to Gemini Vision (with fallback model on 429/503 and 1 JSON retry)."""
     client = _get_gemini_client()
-    model_name = _get_gemini_model()
+    primary_model = _get_gemini_model()
+    fallback_model = _get_fallback_model()
+    active_model = primary_model
 
     last_exc: Optional[json.JSONDecodeError] = None
     for attempt in range(2):
-        raw_content = _generate_content_with_timeout(client, model_name, image_bytes, mime_type)
+        try:
+            raw_content = _generate_content_with_timeout(
+                client,
+                active_model,
+                image_bytes,
+                mime_type,
+                shop_name,
+                allow_retryable=(active_model != fallback_model),
+            )
+        except _RetryableModelError as retry_err:
+            logger.warning(
+                "Primary model %s returned %s; retrying with fallback %s",
+                active_model,
+                retry_err.status_code,
+                fallback_model,
+            )
+            active_model = fallback_model
+            raw_content = _generate_content_with_timeout(
+                client,
+                active_model,
+                image_bytes,
+                mime_type,
+                shop_name,
+                allow_retryable=False,
+            )
+
         cleaned = _strip_json_fences(raw_content)
         try:
             parsed = json.loads(cleaned)
@@ -389,10 +452,26 @@ def _cross_check_totals(
     return None
 
 
-def parse_bill_image(file: UploadFile, db: Session, user_id: int) -> dict[str, Any]:
+def _normalize_title_case(raw: dict[str, Any]) -> None:
+    """Normalize supplier_name and item_name fields to Title Case in-place."""
+    if isinstance(raw.get("supplier_name"), str) and raw["supplier_name"].strip():
+        raw["supplier_name"] = raw["supplier_name"].strip().title()
+    items = raw.get("items")
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get("item_name"), str) and item["item_name"].strip():
+                item["item_name"] = item["item_name"].strip().title()
+
+
+def parse_bill_image(
+    file: UploadFile,
+    db: Session,
+    user_id: int,
+    shop_name: str = "",
+) -> dict[str, Any]:
     """Validate/resize an uploaded bill photo, extract fields via Gemini, and build a draft."""
     image_bytes, mime_type = _prepare_image(file)
-    raw = _call_gemini_vision(image_bytes, mime_type)
+    raw = _call_gemini_vision(image_bytes, mime_type, shop_name=shop_name)
 
     raw_text = (raw.get("raw_text") or "").strip()
     raw_doc_type = str(raw.get("doc_type") or raw.get("type") or "unclear").strip().lower()
@@ -419,7 +498,11 @@ def parse_bill_image(file: UploadFile, db: Session, user_id: int) -> dict[str, A
         }
 
     raw["type"] = entry_type
-    draft = build_draft_from_extracted(raw, db, user_id)
+    if entry_type == "sales" and not raw.get("period_type"):
+        raw["period_type"] = "daily"
+    _normalize_title_case(raw)
+
+    draft = build_draft_from_extracted(raw, db, user_id, source="scan")
 
     mismatch_note = _cross_check_totals(draft, raw.get("written_total"))
     if mismatch_note:

@@ -143,10 +143,19 @@ export const voiceApi = {
   },
 };
 
+// --- Scan ---
+export const scanApi = {
+  parseImage: (file) => {
+    const formData = new FormData();
+    formData.append("file", file, file.name || "bill.jpg");
+    return request("/scan/parse-image", { method: "POST", body: formData });
+  },
+};
+
 // --- Forecast ---
 export const forecastApi = {
   nextMonth: ()  => request("/forecast/next-month"),
   retrain:   ()  => request("/forecast/retrain", { method: "POST" }),
 };
 
-export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi, voiceApi, forecastApi };
+export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi, voiceApi, scanApi, forecastApi };

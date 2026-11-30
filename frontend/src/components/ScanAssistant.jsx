@@ -1,0 +1,419 @@
+import { useEffect, useRef, useState } from "react";
+import { scanApi, suppliersApi } from "../api/client";
+import { formatINR } from "../utils/format";
+import AlertBanner from "./AlertBanner";
+import ExpenseForm, { formatExpenseCategory } from "./ExpenseForm";
+import PurchaseForm from "./PurchaseForm";
+import SalesForm from "./SalesForm";
+
+export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [photoCollapsed, setPhotoCollapsed] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+
+  const [docType, setDocType] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [activeType, setActiveType] = useState("purchase");
+  const [suppliers, setSuppliers] = useState([]);
+
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
+
+  // Load suppliers when modal opens
+  useEffect(() => {
+    if (!modalOpen) return;
+    suppliersApi
+      .list()
+      .then(setSuppliers)
+      .catch(() => {});
+  }, [modalOpen]);
+
+  // Allow sidebar "Scan bill" item to open the modal
+  useEffect(() => {
+    if (openTrigger > 0) {
+      setError(null);
+      setModalOpen(true);
+    }
+  }, [openTrigger]);
+
+  // Revoke object URL on change/unmount
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  async function handleFileSelected(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(URL.createObjectURL(file));
+    setPhotoCollapsed(false);
+    setZoomed(false);
+    setDraft(null);
+    setDocType(null);
+    setError(null);
+    setModalOpen(true);
+    setLoading(true);
+
+    try {
+      const res = await scanApi.parseImage(file);
+      setDocType(res.doc_type || "unclear");
+      setDraft(res.draft || null);
+      if (res.draft?.type && res.draft.type !== "unclear") {
+        setActiveType(res.draft.type);
+      }
+    } catch (err) {
+      setError(err.message || "Could not scan bill photo. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleDiscard() {
+    setModalOpen(false);
+    setLoading(false);
+    setError(null);
+    setDraft(null);
+    setDocType(null);
+    setZoomed(false);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+    }
+  }
+
+  function handleSaved(saved) {
+    let banner = "Scanned entry saved.";
+    if (activeType === "purchase") {
+      banner = `Scanned purchase saved for ${saved.supplier_name || "supplier"} (${formatINR(saved.bill_total)}).`;
+    } else if (activeType === "sales") {
+      banner = `Scanned ${saved.period_type} sales saved for ${saved.entry_date} (${formatINR(saved.total_sales)}).`;
+    } else if (activeType === "expense") {
+      banner = `Scanned ${formatExpenseCategory(saved.category)} expense saved (${formatINR(saved.amount)}).`;
+    }
+
+    handleDiscard();
+    if (onSuccessBanner) {
+      onSuccessBanner(banner);
+    }
+    window.dispatchEvent(new CustomEvent("ledger:entry-saved"));
+  }
+
+  const allNotes = Array.isArray(draft?.confidence_notes) ? draft.confidence_notes : [];
+  const mismatchNotes = allNotes.filter((n) => n.toLowerCase().includes("does not match"));
+  const otherNotes = allNotes.filter((n) => !n.toLowerCase().includes("does not match"));
+  const missingFields = Array.isArray(draft?.missing_fields) ? draft.missing_fields : [];
+  const isUnclear = docType === "unclear" || draft?.type === "unclear";
+
+  return (
+    <>
+      {/* Hidden file inputs: camera (environment) + gallery */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFileSelected}
+        className="hidden"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileSelected}
+        className="hidden"
+      />
+
+      {/* Floating Scan Bill Camera Button (next to floating mic on all pages) */}
+      <button
+        type="button"
+        onClick={() => cameraInputRef.current?.click()}
+        aria-label="Scan bill photo"
+        title="Scan bill photo"
+        className="fixed right-20 bottom-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-emerald-700 active:scale-95 sm:right-24 sm:bottom-6"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className="h-6 w-6"
+        >
+          <path d="M9 3a1 1 0 0 0-.894.553L7.382 5H5a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3h-2.382l-.724-1.447A1 1 0 0 0 15 3H9Zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z" />
+        </svg>
+      </button>
+
+      {/* Scan Review Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-t-2xl bg-slate-50 shadow-2xl sm:rounded-2xl">
+            {/* Modal Header */}
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Scan Bill</h2>
+                <p className="text-xs text-slate-500">
+                  Check the extracted fields against your bill photo before saving.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={loading}
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  📷 Retake
+                </button>
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  disabled={loading}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  🖼 Gallery
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscard}
+                  className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                >
+                  ✕ Close
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-4 sm:p-6">
+              <AlertBanner type="error">{error}</AlertBanner>
+
+              {/* Empty state when opened from sidebar without a photo yet */}
+              {!previewUrl && !loading && (
+                <div className="flex flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed border-slate-300 bg-white p-8 text-center">
+                  <p className="text-sm font-medium text-slate-700">
+                    Take a clear photo of a purchase bill, sales slip, or expense receipt.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                    >
+                      📷 Take Photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      🖼 Choose from Gallery
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Preview + Loading / Review Layout */}
+              {previewUrl && (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  {/* Photo Column (collapsible on mobile, sticky side-by-side on desktop) */}
+                  <div className="lg:col-span-5">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs lg:sticky lg:top-20">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          Bill Photo (tap to zoom)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoCollapsed((c) => !c)}
+                          className="text-xs font-semibold text-indigo-600 lg:hidden"
+                        >
+                          {photoCollapsed ? "Show photo" : "Hide photo"}
+                        </button>
+                      </div>
+                      {!photoCollapsed && (
+                        <button
+                          type="button"
+                          onClick={() => setZoomed(true)}
+                          className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100 focus:outline-none"
+                          title="Tap to zoom"
+                        >
+                          <img
+                            src={previewUrl}
+                            alt="Uploaded bill preview"
+                            className="max-h-72 w-full object-contain lg:max-h-[65vh]"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Loading / Unclear / Form */}
+                  <div className="space-y-4 lg:col-span-7">
+                    {loading && (
+                      <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-8 text-center text-emerald-900">
+                        <div className="flex items-center gap-3 text-sm font-semibold">
+                          <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
+                          <span>Reading bill…</span>
+                        </div>
+                        <p className="text-xs text-emerald-700">
+                          This may take up to 30 seconds for handwritten or detailed bills.
+                        </p>
+                      </div>
+                    )}
+
+                    {!loading && isUnclear && (
+                      <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+                        <h3 className="text-sm font-bold">Could not read this photo clearly</h3>
+                        <p className="text-sm">
+                          {allNotes[0] || "Photo is blurry, please retake in good light."}
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => cameraInputRef.current?.click()}
+                            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                          >
+                            📷 Retake Photo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => galleryInputRef.current?.click()}
+                            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            🖼 Choose Another
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!loading && draft && !isUnclear && (
+                      <div className="space-y-4">
+                        {/* Type Selector */}
+                        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+                          <span className="text-sm font-medium text-slate-700">
+                            Entry type:
+                          </span>
+                          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-1">
+                            {["purchase", "sales", "expense"].map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => setActiveType(t)}
+                                className={`rounded-md px-4 py-1.5 text-sm font-medium capitalize transition-colors ${
+                                  activeType === t
+                                    ? "bg-indigo-600 text-white shadow-xs"
+                                    : "text-slate-700 hover:text-slate-900"
+                                }`}
+                              >
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Prominent Total Mismatch Warning */}
+                        {mismatchNotes.length > 0 && (
+                          <div className="rounded-lg border-2 border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-950 shadow-xs">
+                            <div className="font-bold">⚠️ Total mismatch — please check numbers</div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs sm:text-sm">
+                              {mismatchNotes.map((note, i) => (
+                                <li key={i}>{note}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {/* Missing Fields Summary */}
+                        {missingFields.length > 0 && (
+                          <div className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                            <span className="font-semibold">Missing required fields: </span>
+                            <span>{missingFields.join(", ")}</span>
+                          </div>
+                        )}
+
+                        {/* Yellow Confidence Notes */}
+                        {otherNotes.length > 0 && (
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                            <div className="mb-1 font-semibold">Notes to verify:</div>
+                            <ul className="list-disc space-y-0.5 pl-5 text-xs sm:text-sm">
+                              {otherNotes.map((note, i) => (
+                                <li key={i}>{note}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {/* Reused Tab Form with source="scan" */}
+                        {activeType === "purchase" && (
+                          <PurchaseForm
+                            suppliers={suppliers}
+                            onSupplierCreated={(created) =>
+                              setSuppliers((prev) => [...prev, created])
+                            }
+                            initialData={draft.type === "purchase" ? draft : null}
+                            missingFields={draft.type === "purchase" ? missingFields : []}
+                            source="scan"
+                            onSaved={handleSaved}
+                            onCancel={handleDiscard}
+                            submitLabel="Save Purchase"
+                          />
+                        )}
+
+                        {activeType === "sales" && (
+                          <SalesForm
+                            initialData={draft.type === "sales" ? draft : null}
+                            missingFields={draft.type === "sales" ? missingFields : []}
+                            source="scan"
+                            onSaved={handleSaved}
+                            onCancel={handleDiscard}
+                            submitLabel="Save Sales"
+                          />
+                        )}
+
+                        {activeType === "expense" && (
+                          <ExpenseForm
+                            initialData={draft.type === "expense" ? draft : null}
+                            missingFields={draft.type === "expense" ? missingFields : []}
+                            source="scan"
+                            onSaved={handleSaved}
+                            onCancel={handleDiscard}
+                            submitLabel="Save Expense"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Tap-to-Zoom Lightbox */}
+      {zoomed && previewUrl && (
+        <div
+          onClick={() => setZoomed(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomed(false)}
+            className="fixed top-4 right-4 rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900"
+          >
+            ✕ Close Zoom
+          </button>
+          <img
+            src={previewUrl}
+            alt="Zoomed bill"
+            className="max-h-[92vh] max-w-[95vw] object-contain"
+          />
+        </div>
+      )}
+    </>
+  );
+}

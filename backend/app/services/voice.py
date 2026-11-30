@@ -561,6 +561,7 @@ def build_draft_from_extracted(
     db: Session,
     user_id: int,
     extra_notes: Optional[list[str]] = None,
+    source: str = "voice",
 ) -> dict[str, Any]:
     """Normalize, resolve dates/suppliers, and validate an extracted LLM draft (not saved to DB)."""
     entry_type = raw.get("type")
@@ -632,7 +633,7 @@ def build_draft_from_extracted(
             "payment_mode": raw.get("payment_mode"),
             "transport_charge": raw.get("transport_charge") if raw.get("transport_charge") is not None else 0,
             "notes": raw.get("notes"),
-            "source": "voice",
+            "source": source,
             "items": items_out,
         }
         payment_fraction = raw.get("payment_fraction")
@@ -694,7 +695,7 @@ def build_draft_from_extracted(
             "num_bills": raw.get("num_bills"),
             "returns_amount": raw.get("returns_amount") if raw.get("returns_amount") is not None else 0,
             "notes": raw.get("notes"),
-            "source": "voice",
+            "source": source,
             "items": items_out,
         }
         _validate_with_schema(schemas.SalesEntryCreate, draft, missing_fields, confidence_notes)
@@ -722,7 +723,7 @@ def build_draft_from_extracted(
             "paid_to": raw.get("paid_to"),
             "is_recurring": bool(raw.get("is_recurring", False)),
             "notes": raw.get("notes"),
-            "source": "voice",
+            "source": source,
         }
         _validate_with_schema(schemas.ExpenseCreate, draft, missing_fields, confidence_notes)
 

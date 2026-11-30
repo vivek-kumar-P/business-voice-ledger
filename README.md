@@ -47,13 +47,16 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 
 ```mermaid
 flowchart LR
-    U["React + Vite Frontend\n(Auth, Forms, Recharts, Mic)"] -->|"JWT Bearer"| API["FastAPI Backend\n(Auth, CRUD, Dashboard)"]
+    U["React + Vite Frontend\n(Auth, Forms, Recharts, Mic, Camera)"] -->|"JWT Bearer"| API["FastAPI Backend\n(Auth, CRUD, Dashboard)"]
     API --> DB[("SQLite (dev) /\nPostgreSQL (prod)")]
 
     U -->|"Audio (webm/wav)"| W["Groq Whisper\n(whisper-large-v3-turbo)"]
     W -->|"Transcript"| D["DeepSeek LLM\n(JSON Extraction)"]
     D -->|"Draft + missing_fields"| U
     U -->|"User Review & Save"| API
+
+    U -->|"Photo (jpg/png/webp)"| G["Gemini Flash\n(Vision + JSON Extraction)"]
+    G -->|"Draft + doc_type"| U
 
     API -->|"90+ days sales"| P["Prophet Forecast\n(+ IN Holidays)"]
 ```
@@ -66,6 +69,22 @@ flowchart LR
 2. **Extract & Romanize:** DeepSeek (`deepseek-chat`) converts spoken Hindi/Kannada/English into structured JSON and transliterates Devanagari/Kannada text (e.g., `"रवी भाई"` → `"Ravi Bhai"`) into Roman script.
 3. **Deterministic Python Checks:** Python resolves relative dates (`"kal"`, `"कल"`, `"ನಿನ್ನೆ"`, `"3 din pehle"`, `"25th"`) against server `today`, fuzzy-matches suppliers per user, computes `missing_fields` via Pydantic, and returns a draft.
 4. **Human-in-the-Loop:** Nothing is saved automatically — the user reviews/edits the pre-filled form and clicks **Save**.
+
+---
+
+## Bill Scanning
+
+1. **Capture:** The green camera FAB (or the "Scan bill" sidebar link) opens a file picker — on mobile it defaults to the rear camera; on desktop it opens a file browser. JPEG / PNG / WebP up to 8 MB are accepted.
+2. **Resize & Send:** The backend (Pillow) resizes the image to ≤ 1 600 px on the longest side and sends it to `POST /scan/parse-image`, which calls **Gemini Flash** (`gemini-3.7-flash`, configurable via `GEMINI_MODEL`).
+3. **Extraction:** Gemini reads printed and handwritten text — including Hindi and Kannada — returning all fields in Roman script: line items (item, qty, unit, rate, amount), supplier/shop name, bill number, date, GST, discount, transport, and total.
+4. **Context-Based Classification:** The user's own shop name is passed in the prompt. If the bill is from another shop → `purchase_bill`; if issued by the user's own shop → `sales`; standalone receipts → `expense`. The reason is noted in a confidence note.
+5. **Reused Review Flow:** The extracted draft goes through the identical Python checks as voice — date resolution, supplier fuzzy matching (new/suggestions), category inference, Pydantic validation, `missing_fields`, and `confidence_notes`.
+6. **Cross-Check:** If the sum of line items differs from the printed total, a prominent orange warning shows both numbers in the review modal.
+7. **Human-in-the-Loop:** The same review modal used for voice shows the photo next to the form (side-by-side on desktop, collapsible on mobile) with tap-to-zoom. Nothing is saved until the user clicks **Save**.
+8. **Reliability:** A hard 60 s timeout returns HTTP 504 with a friendly message; on 503 / 429 from Gemini the backend retries once with `GEMINI_FALLBACK_MODEL` (`gemini-3.5-flash`). Blurry or non-bill images return `doc_type: "unclear"` with a "Retake" prompt instead of an error.
+
+> **Why a vision LLM instead of a CNN?**
+> Training a CNN for bill OCR would require thousands of annotated bill images per layout. Indian garment-shop bills have no standard format — laser-printed, inkjet, hand-stamped, or fully handwritten — in four scripts (Devanagari, Kannada, Roman, and mixed). Gemini Flash handles all of these in one inference call, needs zero labeled training data, extracts structured JSON (including multilingual transliteration) in a single step, and generalises to any new bill layout without retraining.
 
 ---
 
@@ -92,6 +111,7 @@ flowchart LR
 | **Database** | SQLite (dev), PostgreSQL (production target) |
 | **Frontend** | React 18, Vite 6, Tailwind CSS v4, React Router v6, Recharts |
 | **Voice AI** | Groq Whisper (`whisper-large-v3-turbo`), DeepSeek (`deepseek-chat`) |
+| **Bill Scanning** | Gemini Flash (`gemini-3.7-flash`, `google-genai`), Pillow (resize + EXIF) |
 | **ML Forecast** | pandas, Prophet |
 | **Testing** | pytest, FastAPI `TestClient` (in-memory SQLite, mocked LLM) |
 
@@ -107,7 +127,8 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Copy .env.example to .env and add DEEPSEEK_API_KEY, GROQ_API_KEY, JWT_SECRET
+# Copy .env.example to .env and add DEEPSEEK_API_KEY, GROQ_API_KEY, JWT_SECRET,
+# GEMINI_API_KEY (for bill scanning), and optionally GEMINI_MODEL / GEMINI_FALLBACK_MODEL
 copy .env.example .env
 
 # Reset DB and seed 24 months of data under the demo account
@@ -151,10 +172,10 @@ business-voice-ledger/
 │   │   ├── database.py          # SQLAlchemy engine & session
 │   │   ├── models.py            # User, Supplier, Purchase, SalesEntry, Expense
 │   │   ├── schemas.py           # Pydantic validation schemas
-│   │   ├── routers/             # auth, suppliers, purchases, sales, expenses, dashboard, voice, forecast
-│   │   └── services/            # auth, calculations, dashboard, voice, forecast
+│   │   ├── routers/             # auth, suppliers, purchases, sales, expenses, dashboard, voice, forecast, scan
+│   │   └── services/            # auth, calculations, dashboard, voice, forecast, scan
 │   ├── scripts/seed_data.py     # 24-month seasonal seed + demo user
-│   ├── tests/                   # pytest suite (16 tests, in-memory SQLite)
+│   ├── tests/                   # pytest suite (22 tests, in-memory SQLite)
 │   ├── .env.example
 │   ├── requirements.txt
 │   └── requirements-dev.txt
@@ -162,7 +183,7 @@ business-voice-ledger/
 │   └── src/
 │       ├── api/client.js        # Fetch wrapper with Bearer JWT & 401 handler
 │       ├── context/AuthContext.jsx
-│       ├── components/          # Layout, ProtectedRoute, VoiceAssistant, ForecastWidget, forms/modals
+│       ├── components/          # Layout, ProtectedRoute, VoiceAssistant, ScanAssistant, ForecastWidget, forms/modals
 │       └── pages/               # Login, Register, Dashboard, Purchases, Sales, Expenses, Suppliers, Entries
 ├── docs/screenshots/
 ├── CHECKLIST.md
@@ -174,8 +195,10 @@ business-voice-ledger/
 
 ## Roadmap
 
-- **Phase 7 — Deployment:** PostgreSQL migration, HTTPS, and live hosted demo link.
-- **Phase 8 — WhatsApp / Twilio Voice Input:** Send voice notes directly from WhatsApp to log entries.
+- **Phase 7 — Bill Scanning:** ✅ Done — Gemini Flash vision, same review flow as voice, context-based purchase/sales detection, 60 s timeout + fallback model.
+- **Phase 8 — Deployment:** PostgreSQL migration (Neon), HTTPS, Vercel (frontend) + Render (backend), live hosted demo link.
+- **Phase 9 — Android App:** Capacitor build wrapping the React frontend.
+- **Phase 10 — WhatsApp Voice Input:** Send voice notes directly from WhatsApp to log entries (Twilio or Cloud API).
 
 ---
 

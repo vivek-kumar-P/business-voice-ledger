@@ -16,4 +16,4 @@ def parse_scan_image(
     current_user: models.User = Depends(get_current_user),
 ):
     """Upload a bill/receipt photo (jpg/png/webp, max 8 MB) and extract an unsaved draft."""
-    return parse_bill_image(file, db, current_user.id)
+    return parse_bill_image(file, db, current_user.id, shop_name=current_user.shop_name)

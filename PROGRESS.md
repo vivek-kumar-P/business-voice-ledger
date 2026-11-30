@@ -149,3 +149,37 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   - Register a new account at `/register`
   - Unauthenticated users are redirected to `/login`; logged-in users visiting `/login` go to `/dashboard`
   - User isolation: User B cannot see, edit, or delete User A's data (returns 404)
+
+## Phase 7 — 2026-11-30
+
+- **What was built:** Bill scanning — point your phone camera at any supplier bill, receipt, or daily cash summary and the app reads it (printed or handwritten, Hindi/Kannada/English) and pre-fills the same review form used by voice entry.
+  - **Step 1 — Backend** (`POST /scan/parse-image`): Pillow resizes the upload (<=1600 px); Gemini Flash (`gemini-3.7-flash`) extracts all line items, supplier name, bill number, date, GST, discount, transport, and total and returns structured JSON in one inference call. The user's shop name is included in the prompt so the model can distinguish purchase bills from the user's own sales slips. All post-extraction logic (date resolution, supplier fuzzy match, Pydantic validation, `missing_fields`, `confidence_notes`) is reused from the voice service via the shared `build_draft_from_extracted()` helper. A line-item cross-check compares the sum of items to the printed total and surfaces any mismatch as a prominent warning. Hard 60 s timeout -> HTTP 504; 503/429 retries once with `GEMINI_FALLBACK_MODEL` (`gemini-3.5-flash`). Unclear/blurry images return `doc_type: "unclear"` with a friendly retake prompt.
+  - **Step 2 — Frontend** (`ScanAssistant.jsx`): Green camera FAB next to the mic FAB on every page, plus a "Scan bill" sidebar link. File input uses `capture="environment"` for rear camera on mobile; desktop opens file picker. After upload: photo preview -> "Reading bill..." spinner -> same review modal as voice (type switcher, pre-filled form, red missing fields, yellow notes, orange total-mismatch warning). Photo shown side-by-side with the form on desktop (collapsible on mobile) with tap-to-zoom lightbox. Retake / Choose Another / Save / Cancel buttons. Friendly messages for 504 timeouts, unclear images, and API errors.
+
+- **Key files created/changed:**
+  - `backend/app/services/scan.py` — NEW: Gemini vision call, image prep, Title Case normalisation, cross-check, fallback model, timeout
+  - `backend/app/routers/scan.py` — NEW: POST /scan/parse-image, auth-protected
+  - `backend/app/services/voice.py` — extracted `build_draft_from_extracted(raw, db, user_id, source)` as shared helper
+  - `backend/app/schemas.py` — source Literals updated to Literal["form", "voice", "scan"]
+  - `backend/app/main.py` — registers scan router
+  - `frontend/src/components/ScanAssistant.jsx` — NEW: full camera/scan UI
+  - `frontend/src/components/Layout.jsx` — added camera FAB + sidebar link + ScanAssistant mount
+  - `frontend/src/api/client.js` — added `scanApi.parseImage(file)`
+  - `backend/tests/test_scan.py` — NEW: 5 pytest tests (Gemini mocked; covers auth, wrong type, oversize, purchase bill with resize + cross-check, unclear image, jfif, 504 timeout)
+  - `backend/.env.example` — added GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL
+  - `backend/requirements.txt` — added google-genai, pillow
+
+- **How to run/test:**
+  ```powershell
+  # Backend
+  cd E:\business-voice-ledger\backend
+  .\venv\Scripts\Activate.ps1
+  uvicorn app.main:app --reload   # http://127.0.0.1:8000/docs
+
+  # Open /docs -> POST /scan/parse-image -> Authorize -> upload any bill photo
+  # Or use the camera FAB in the running frontend (http://localhost:5173)
+
+  # Automated tests (22 tests, Gemini mocked)
+  pytest                          # 22 passed
+  ```
+  - Real scan on `backend/tests/samples/2.jpg` returned `purchase_bill` in ~8.9 s with correct line items, supplier name (Title Case), and cross-check note.
