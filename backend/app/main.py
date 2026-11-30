@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
 
 from app import models  # noqa: F401 - register SQLAlchemy models on Base.metadata
 from app.database import Base, engine
@@ -10,7 +12,10 @@ from app.routers import auth, dashboard, expenses, forecast, purchases, sales, s
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create database tables on application startup."""
+    """Create database tables on application startup (dev/SQLite only).
+    In production Postgres, Alembic handles migrations; create_all is a no-op
+    for existing tables and still creates any genuinely missing ones safely.
+    """
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -20,12 +25,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ---------------------------------------------------------------------------
+# CORS — allow localhost (dev) and the production Vercel domain.
+# FRONTEND_URL is set as an environment variable on Render.
+# ---------------------------------------------------------------------------
+_frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
+_allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+if _frontend_url:
+    _allowed_origins.append(_frontend_url)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -40,6 +54,17 @@ app.include_router(dashboard.router)
 app.include_router(voice.router)
 app.include_router(scan.router)
 app.include_router(forecast.router)
+
+
+# ---------------------------------------------------------------------------
+# Health check — used by Render's health-check URL and uptime monitors.
+# ---------------------------------------------------------------------------
+
+@app.get("/health", tags=["meta"])
+def health():
+    """Returns 200 OK when the server is up. Render uses this to confirm
+    a successful deploy before routing traffic."""
+    return JSONResponse({"status": "ok"})
 
 
 # ---------------------------------------------------------------------------
