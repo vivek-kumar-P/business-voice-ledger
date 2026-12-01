@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AlertTriangle, Check } from "lucide-react";
 import { salesApi } from "../api/client";
 import AlertBanner from "./AlertBanner";
 import DateQuickPicker from "./DateQuickPicker";
@@ -68,6 +69,8 @@ export default function SalesForm({
   onCancel,
   submitLabel = "Save Sales",
   mobileReview = false,
+  mobilePage = false,
+  formId = "voice-review-form",
   onMobileStatusChange,
 }) {
   const [form, setForm] = useState(() => mapInitialForm(initialData));
@@ -238,8 +241,10 @@ export default function SalesForm({
 
     setSaving(true);
     try {
-      const saved = await salesApi.create(payload);
-      if (!initialData) {
+      const saved = initialData?.id
+        ? await salesApi.update(initialData.id, payload)
+        : await salesApi.create(payload);
+      if (!initialData?.id) {
         setForm(createInitialForm());
         setItems([]);
         setShowItems(false);
@@ -258,11 +263,115 @@ export default function SalesForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      id={mobileReview ? "voice-review-form" : undefined}
-      className="mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? formId : undefined}
+      className={`mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6 ${mobilePage ? "mobile-ledger-form" : ""}`}
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
+      {mobilePage ? (
+        <div className="space-y-4">
+          <div className="space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Period</label>
+              <div className="grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                {["daily", "weekly"].map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    aria-pressed={form.period_type === type}
+                    onClick={() => setForm((prev) => ({ ...prev, period_type: type }))}
+                    className={`min-h-11 rounded-lg text-sm font-medium capitalize ${
+                      form.period_type === type ? "bg-indigo-600 text-white" : "text-slate-700"
+                    }`}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <DateQuickPicker
+              label={form.period_type === "weekly" ? "Week start" : "Date"}
+              name="entry_date"
+              value={form.entry_date}
+              onChange={handleChange}
+              required
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Total sales (₹) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              inputMode="decimal"
+              name="total_sales"
+              min="0"
+              step="0.01"
+              value={form.total_sales}
+              onChange={handleChange}
+              placeholder="0"
+              className={`min-h-14 w-full rounded-xl border px-3 text-2xl font-semibold focus:border-indigo-500 focus:outline-none ${highlightClass("total_sales", form.total_sales)}`}
+            />
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-base font-semibold text-slate-900">Payment split</h3>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                ["cash_received", "Cash", true],
+                ["online_received", "UPI / Online", true],
+                ["card_received", "Card", false],
+              ].map(([field, label, required]) => (
+                <label key={field} className="min-w-0 text-xs font-medium text-slate-600">
+                  {label}{required && " *"}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    name={field}
+                    min="0"
+                    step="0.01"
+                    value={form[field]}
+                    onChange={handleChange}
+                    placeholder="0"
+                    className={`mt-1 min-h-11 w-full rounded-lg border px-2 text-sm text-slate-900 ${highlightClass(field, form[field])}`}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+            showLiveWarning ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          }`}>
+            <span className="text-sm font-medium">Received {formatMoney(receivedTotal)} of {formatMoney(expectedTotal)}</span>
+            {showLiveWarning
+              ? <AlertTriangle aria-label="Payment mismatch" size={18} className="shrink-0" />
+              : <Check aria-label="Payments match" size={18} className="shrink-0" />}
+          </div>
+
+          <details className="rounded-xl border border-slate-200 bg-white px-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-indigo-700">More details</summary>
+            <div className="grid grid-cols-1 gap-3 pb-3">
+              {[
+                ["credit_given", "Credit given to customers (₹)"],
+                ["credit_collected", "Old credit collected (₹)"],
+                ["returns_amount", "Returns / refunds (₹)"],
+                ["num_bills", "Number of bills / customers"],
+              ].map(([field, label]) => (
+                <label key={field} className="text-xs font-medium text-slate-600">
+                  {label}
+                  <input type="number" inputMode="decimal" name={field} min="0" step={field === "num_bills" ? "1" : "0.01"} value={form[field]} onChange={handleChange} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900" />
+                </label>
+              ))}
+              <label className="text-xs font-medium text-slate-600">
+                Notes
+                <input type="text" name="notes" value={form.notes} onChange={handleChange} placeholder="Optional" className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900" />
+              </label>
+            </div>
+          </details>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -449,9 +558,10 @@ export default function SalesForm({
           />
         </div>
       </div>
+      )}
 
       {/* Live Received vs Expected */}
-      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      {!mobilePage && <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <span className="text-slate-600">Received total (cash + online + card): </span>
@@ -473,7 +583,7 @@ export default function SalesForm({
             {formatFormMoney(expectedTotal)}) by {formatFormMoney(liveDiff)}. You can still save.
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Collapsible Item-wise Sales */}
       <div className="border-t border-slate-200 pt-4">

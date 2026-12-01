@@ -46,6 +46,21 @@ body,
     min-height: 44px;
   }
 
+  .mobile-ledger-form .mobile-ledger-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mobile-ledger-form input:not([type="checkbox"]),
+  .mobile-ledger-form select,
+  .mobile-ledger-form textarea {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .mobile-ledger-form button {
+    min-height: 44px;
+  }
+
   .mobile-entry-form .grid {
     row-gap: 12px;
   }

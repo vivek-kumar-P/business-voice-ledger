@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Coffee, Ellipsis, House, Package, Truck, Users, Wrench, Zap } from "lucide-react";
 import { expensesApi } from "../api/client";
 import AlertBanner from "./AlertBanner";
 import DateQuickPicker from "./DateQuickPicker";
@@ -16,6 +17,16 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 const PAYMENT_MODES = ["cash", "upi", "bank", "cheque"];
+export const EXPENSE_CATEGORY_ICONS = {
+  rent: House,
+  salary: Users,
+  electricity: Zap,
+  transport: Truck,
+  packing: Package,
+  tea_snacks: Coffee,
+  repairs: Wrench,
+  other: Ellipsis,
+};
 
 export function formatExpenseCategory(cat) {
   const found = EXPENSE_CATEGORIES.find((c) => c.value === cat);
@@ -58,6 +69,8 @@ export default function ExpenseForm({
   onCancel,
   submitLabel = "Save Expense",
   mobileReview = false,
+  mobilePage = false,
+  formId = "voice-review-form",
   onMobileStatusChange,
 }) {
   const [form, setForm] = useState(() => mapInitialForm(initialData));
@@ -130,8 +143,10 @@ export default function ExpenseForm({
 
     setSaving(true);
     try {
-      const saved = await expensesApi.create(payload);
-      if (!initialData) {
+      const saved = initialData?.id
+        ? await expensesApi.update(initialData.id, payload)
+        : await expensesApi.create(payload);
+      if (!initialData?.id) {
         setForm(createInitialForm());
       }
       if (onSaved) {
@@ -148,11 +163,102 @@ export default function ExpenseForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      id={mobileReview ? "voice-review-form" : undefined}
-      className="mobile-entry-form space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? formId : undefined}
+      className={`mobile-entry-form space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6 ${mobilePage ? "mobile-ledger-form" : ""}`}
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
+      {mobilePage ? (
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Amount (₹) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              inputMode="decimal"
+              name="amount"
+              min="0"
+              step="0.01"
+              value={form.amount}
+              onChange={handleChange}
+              placeholder="0"
+              className={`min-h-14 w-full rounded-xl border px-3 text-2xl font-semibold focus:border-indigo-500 focus:outline-none ${highlightClass("amount", form.amount)}`}
+            />
+          </div>
+
+          <fieldset>
+            <legend className="mb-2 text-base font-semibold text-slate-900">Category</legend>
+            <div className="grid grid-cols-4 gap-2">
+              {EXPENSE_CATEGORIES.map((category) => {
+                const Icon = EXPENSE_CATEGORY_ICONS[category.value];
+                const selected = form.category === category.value;
+                return (
+                  <button
+                    key={category.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setForm((prev) => ({ ...prev, category: category.value }))}
+                    className={`flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-xl border px-1 text-center text-xs font-medium ${
+                      selected ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-full ${selected ? "bg-indigo-100" : "bg-slate-100"}`}>
+                      <Icon aria-hidden="true" size={17} />
+                    </span>
+                    <span>{category.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <DateQuickPicker
+            label="Date"
+            name="expense_date"
+            value={form.expense_date}
+            onChange={handleChange}
+            required
+          />
+
+          <fieldset>
+            <legend className="mb-2 text-base font-semibold text-slate-900">Payment mode</legend>
+            <div className="grid grid-cols-4 gap-2">
+              {PAYMENT_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={form.payment_mode === mode}
+                  onClick={() => setForm((prev) => ({ ...prev, payment_mode: prev.payment_mode === mode ? "" : mode }))}
+                  className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${
+                    form.payment_mode === mode ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 text-slate-700"
+                  }`}
+                >
+                  {mode === "upi" ? "UPI" : mode[0].toUpperCase() + mode.slice(1)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <details className="rounded-xl border border-slate-200 bg-white px-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-indigo-700">More details</summary>
+            <div className="space-y-3 pb-3">
+              <label className="block text-xs font-medium text-slate-600">
+                Paid to
+                <input type="text" name="paid_to" value={form.paid_to} onChange={handleChange} placeholder="e.g. BESCOM, Landlord" className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900" />
+              </label>
+              <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="is_recurring" checked={form.is_recurring} onChange={handleChange} className="h-5 w-5 rounded border-slate-300 text-indigo-600" />
+                Recurring monthly expense
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                Notes
+                <input type="text" name="notes" value={form.notes} onChange={handleChange} placeholder="Optional notes" className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900" />
+              </label>
+            </div>
+          </details>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <DateQuickPicker
           label="Date"
@@ -263,6 +369,7 @@ export default function ExpenseForm({
           />
         </div>
       </div>
+      )}
 
       {!mobileReview && <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
         {onCancel && (

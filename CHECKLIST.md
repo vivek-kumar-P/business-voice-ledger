@@ -53,9 +53,9 @@
 - [x] 1. App shell + Home
 - [x] 2. Voice review
 - [x] 3. Scan flow
-- [ ] 4. Purchase form
-- [ ] 5. Sales form
-- [ ] 6. Expense form
+- [x] 4. Purchase form
+- [x] 5. Sales form
+- [x] 6. Expense form
 - [ ] 7. Entries
 - [ ] 8. Suppliers
 - [ ] 9. Forecast & Insights screens

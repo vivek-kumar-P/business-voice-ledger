@@ -117,6 +117,10 @@ export default function PurchaseForm({
   onCancel,
   submitLabel = "Save Purchase",
   mobileReview = false,
+  mobilePage = false,
+  formId = "voice-review-form",
+  supplierLoadError,
+  onRetrySuppliers,
   onMobileStatusChange,
 }) {
   const [header, setHeader] = useState(() => mapInitialHeader(initialData));
@@ -195,8 +199,8 @@ export default function PurchaseForm({
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-  async function handleAddNewSupplier() {
-    const name = initialData?.supplier_name?.trim();
+  async function handleAddNewSupplier(suggestedName = initialData?.supplier_name) {
+    const name = suggestedName?.trim();
     if (!name) return;
     setError(null);
     setAddingSupplier(true);
@@ -304,8 +308,10 @@ export default function PurchaseForm({
 
     setSaving(true);
     try {
-      const saved = await purchasesApi.create(payload);
-      if (!initialData) {
+      const saved = initialData?.id
+        ? await purchasesApi.update(initialData.id, payload)
+        : await purchasesApi.create(payload);
+      if (!initialData?.id) {
         setHeader(createInitialHeader());
         setItems([createEmptyItem()]);
       }
@@ -323,8 +329,8 @@ export default function PurchaseForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      id={mobileReview ? "voice-review-form" : undefined}
-      className="mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? formId : undefined}
+      className={`mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6 ${mobilePage ? "mobile-ledger-form" : ""}`}
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
@@ -332,7 +338,7 @@ export default function PurchaseForm({
       <div className="space-y-4">
         <h3 className="text-base font-semibold text-slate-900">Bill Header</h3>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 ${mobilePage ? "mobile-ledger-fields" : ""}`}>
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label className="text-sm font-medium text-slate-700">
@@ -350,6 +356,7 @@ export default function PurchaseForm({
             {mobileReview ? (
               <button
                 type="button"
+                data-no-dirty
                 onClick={() => {
                   setSupplierSearch("");
                   setSupplierPickerOpen(true);
@@ -386,6 +393,14 @@ export default function PurchaseForm({
                   suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ""}</option>)
                 )}
               </select>
+            )}
+            {mobilePage && supplierLoadError && (
+              <p role="alert" className="mt-1 text-sm text-rose-700">
+                Couldn’t load suppliers.{" "}
+                <button type="button" data-no-dirty onClick={onRetrySuppliers} className="font-semibold underline">
+                  Retry
+                </button>
+              </p>
             )}
 
             {initialData?.new_supplier && initialData?.supplier_name && !header.supplier_id && (
@@ -430,19 +445,37 @@ export default function PurchaseForm({
             <label className="mb-1 block text-sm font-medium text-slate-700">
               Payment status <span className="text-red-500">*</span>
             </label>
-            <select
-              name="payment_status"
-              value={header.payment_status}
-              onChange={handleHeaderChange}
-              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none ${highlightClass(
-                "payment_status",
-                header.payment_status
-              )}`}
-            >
-              <option value="paid">Paid</option>
-              <option value="partial">Partial</option>
-              <option value="credit">Credit</option>
-            </select>
+            {mobilePage ? (
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                {["paid", "partial", "credit"].map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={header.payment_status === status}
+                    onClick={() => setHeader((prev) => ({ ...prev, payment_status: status }))}
+                    className={`min-h-11 rounded-lg px-2 text-sm font-medium capitalize ${
+                      header.payment_status === status ? "bg-indigo-600 text-white" : "text-slate-700"
+                    }`}
+                  >
+                    {status}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <select
+                name="payment_status"
+                value={header.payment_status}
+                onChange={handleHeaderChange}
+                className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none ${highlightClass(
+                  "payment_status",
+                  header.payment_status
+                )}`}
+              >
+                <option value="paid">Paid</option>
+                <option value="partial">Partial</option>
+                <option value="credit">Credit</option>
+              </select>
+            )}
           </div>
 
           {header.payment_status === "partial" && (
@@ -471,19 +504,37 @@ export default function PurchaseForm({
             <label className="mb-1 block text-sm font-medium text-slate-700">
               Payment mode
             </label>
-            <select
-              name="payment_mode"
-              value={header.payment_mode}
-              onChange={handleHeaderChange}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">Select mode...</option>
-              {PAYMENT_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {m.toUpperCase()}
-                </option>
-              ))}
-            </select>
+            {mobilePage ? (
+              <div className="grid grid-cols-4 gap-1">
+                {PAYMENT_MODES.map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={header.payment_mode === mode}
+                    onClick={() => setHeader((prev) => ({ ...prev, payment_mode: prev.payment_mode === mode ? "" : mode }))}
+                    className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${
+                      header.payment_mode === mode ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 text-slate-700"
+                    }`}
+                  >
+                    {mode === "upi" ? "UPI" : mode[0].toUpperCase() + mode.slice(1)}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <select
+                name="payment_mode"
+                value={header.payment_mode}
+                onChange={handleHeaderChange}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">Select mode...</option>
+                {PAYMENT_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {m.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div>
@@ -861,7 +912,17 @@ export default function PurchaseForm({
               <h3 className="text-base font-semibold text-slate-900">Choose supplier</h3>
               <button type="button" onClick={() => setSupplierPickerOpen(false)} aria-label="Close supplier list" className="min-h-11 min-w-11 text-xl text-slate-500">×</button>
             </div>
-            <input autoFocus type="search" value={supplierSearch} onChange={(event) => setSupplierSearch(event.target.value)} placeholder="Search suppliers" className="mb-3 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm" />
+            <input data-no-dirty autoFocus type="search" value={supplierSearch} onChange={(event) => setSupplierSearch(event.target.value)} placeholder="Search suppliers" className="mb-3 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm" />
+            {mobilePage && supplierSearch.trim() && !suppliers.some((supplier) => supplier.name.toLowerCase() === supplierSearch.trim().toLowerCase()) && (
+              <button
+                type="button"
+                onClick={() => handleAddNewSupplier(supplierSearch)}
+                disabled={addingSupplier}
+                className="mb-2 min-h-11 w-full rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-left text-sm font-semibold text-indigo-700 disabled:opacity-50"
+              >
+                {addingSupplier ? "Adding supplier…" : `+ Add ${supplierSearch.trim()} as supplier`}
+              </button>
+            )}
             {matchingSuggestions.length > 0 && <p className="mb-1 text-xs font-semibold text-slate-500">Suggestions</p>}
             {[...matchingSuggestions, ...matchingRemaining].map((supplier) => (
               <button key={supplier.id} type="button" onClick={() => { setHeader((previous) => ({ ...previous, supplier_id: String(supplier.id) })); setSupplierPickerOpen(false); }} className="min-h-12 w-full border-b border-slate-100 text-left text-sm text-slate-800">
