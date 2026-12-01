@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { ArrowUp, Camera, Mic, Package, Plus, Wallet } from "lucide-react";
 import {
   Area,
@@ -7,14 +8,15 @@ import {
   ResponsiveContainer,
   Tooltip,
   XAxis,
+  YAxis,
 } from "recharts";
 import {
   dashboardApi,
-  expensesApi,
   forecastApi,
-  purchasesApi,
-  salesApi,
 } from "../api/client";
+import { fetchLedgerEntries } from "../data/entries";
+import usePullToRefresh from "../hooks/usePullToRefresh";
+import { queryKeys } from "../queryKeys";
 import { formatLocalDate, formatMoney } from "../utils/format";
 
 const MOBILE_PERIODS = [
@@ -34,19 +36,16 @@ const PERIOD_TITLES = {
   custom: "Custom range",
 };
 
-const REQUEST_TIMEOUT_MS = 30000;
-const MIN_PROFIT_FOR_PERCENT = 1000;
-
-const EXPENSE_LABELS = {
-  rent: "Rent",
-  salary: "Salary",
-  electricity: "Electricity",
-  transport: "Transport",
-  packing: "Packing",
-  tea_snacks: "Tea & Snacks",
-  repairs: "Repairs",
-  other: "Other",
+const PREVIOUS_PERIOD_LABELS = {
+  "7days": "7 days",
+  "30days": "30 days",
+  month: "month",
+  "3months": "3 months",
+  year: "year",
+  custom: "period",
 };
+
+const MIN_PROFIT_FOR_PERCENT = 1000;
 
 function Money({ value, className = "" }) {
   return (
@@ -98,61 +97,51 @@ function formatEntryDate(date) {
   });
 }
 
+function formatTrendDate(value) {
+  if (!value) return "";
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month) return value;
+  return new Date(year, month - 1, day || 1).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 function dateDaysAgo(days) {
   const date = new Date();
   date.setDate(date.getDate() - days);
   return formatLocalDate(date);
 }
 
-function summarizeEntries([purchases, sales, expenses]) {
-  return [
-    ...purchases.map((row) => ({
-      id: `purchase-${row.id}`,
-      type: "Purchase",
-      description: row.supplier_name || "Purchase",
-      amount: row.bill_total,
-      date: row.purchase_date,
-    })),
-    ...sales.map((row) => ({
-      id: `sale-${row.id}`,
-      type: "Sale",
-      description: `${row.period_type === "weekly" ? "Weekly" : "Daily"} sales`,
-      amount: row.total_sales,
-      date: row.entry_date,
-    })),
-    ...expenses.map((row) => ({
-      id: `expense-${row.id}`,
-      type: "Expense",
-      description: EXPENSE_LABELS[row.category] || row.category,
-      amount: row.amount,
-      date: row.expense_date,
-    })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-}
-
 function SalesTrend({ params }) {
-  const [points, setPoints] = useState([]);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const days = params.from && params.to
-      ? Math.round((new Date(params.to) - new Date(params.from)) / 86400000)
-      : 0;
-    const group = days <= 31 ? "day" : days <= 90 ? "week" : "month";
-    dashboardApi.salesTrend({ from: params.from, to: params.to, group })
-      .then((rows) => setPoints((rows || []).map((row) => ({
-        label: row.month || row.week_start || row.date,
-        total_sales: row.total_sales,
-      }))))
-      .catch((err) => setError(err.message || "Could not load sales trend."));
-  }, [params.from, params.to]);
+  const days = params.from && params.to
+    ? Math.round((new Date(params.to) - new Date(params.from)) / 86400000)
+    : 0;
+  const group = days <= 31 ? "day" : days <= 90 ? "week" : "month";
+  const trendQuery = useQuery({
+    queryKey: queryKeys.dashboard.salesTrend({ from: params.from, to: params.to, group }),
+    queryFn: () => dashboardApi.salesTrend({ from: params.from, to: params.to, group }),
+    enabled: Boolean(params.from && params.to),
+  });
+  const points = (trendQuery.data || []).map((row) => ({
+    label: row.date || row.week_start || row.month,
+    total_sales: row.total_sales,
+  }));
+  const error = trendQuery.isError && !trendQuery.data ? trendQuery.error.message : "";
 
   const labelInterval = Math.max(0, Math.ceil(points.length / 4) - 1);
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <h2 className="mb-2 text-base font-semibold text-slate-900">Sales trend</h2>
-      {error ? (
-        <p role="alert" className="text-sm text-red-700">{error}</p>
+      {trendQuery.isPending ? (
+        <div role="status" aria-label="Loading sales trend" className="h-40 animate-pulse rounded-lg bg-slate-100" />
+      ) : error ? (
+        <div role="alert" className="text-sm text-red-700">
+          <button type="button" onClick={() => trendQuery.refetch()} className="min-h-11 font-medium">
+            Couldn’t load · Retry
+          </button>
+          <p>{error}</p>
+        </div>
       ) : points.length === 0 ? (
         <p className="py-8 text-center text-sm text-slate-500">No sales recorded for this period.</p>
       ) : (
@@ -161,9 +150,16 @@ function SalesTrend({ params }) {
             <XAxis
               dataKey="label"
               interval={labelInterval}
+              minTickGap={18}
+              tickFormatter={formatTrendDate}
               tick={{ fontSize: 12, fill: "#64748b" }}
               axisLine={false}
               tickLine={false}
+            />
+            <YAxis
+              domain={[0, (max) => max * 1.15]}
+              hide
+              allowDataOverflow={false}
             />
             <Tooltip
               formatter={(value) => [formatMoney(value), "Sales"]}
@@ -200,6 +196,8 @@ export default function MobileHome({
   customTo,
   setCustomTo,
   suppliers,
+  suppliersError,
+  retrySuppliers,
   supplierId,
   setSupplierId,
   category,
@@ -208,104 +206,42 @@ export default function MobileHome({
   openScan,
   openCreate,
 }) {
-  const navigate = useNavigate();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [entries, setEntries] = useState([]);
-  const [entriesError, setEntriesError] = useState("");
-  const [supplierDues, setSupplierDues] = useState(null);
-  const [duesLoading, setDuesLoading] = useState(true);
-  const [duesError, setDuesError] = useState("");
-  const [duesRetry, setDuesRetry] = useState(0);
-  const [forecast, setForecast] = useState(null);
-  const [forecastError, setForecastError] = useState("");
-  const [glance, setGlance] = useState("");
-  const [glanceError, setGlanceError] = useState("");
-  const [glanceLoading, setGlanceLoading] = useState(true);
-  const [glanceRetry, setGlanceRetry] = useState(0);
   const [glanceExpanded, setGlanceExpanded] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([purchasesApi.list(), salesApi.list(), expensesApi.list()])
-      .then((rows) => {
-        if (active) setEntries(summarizeEntries(rows));
-      })
-      .catch((err) => {
-        if (active) setEntriesError(err.message || "Could not load recent entries.");
-      });
-    const reload = () => {
-      Promise.all([purchasesApi.list(), salesApi.list(), expensesApi.list()])
-        .then((rows) => {
-          if (active) setEntries(summarizeEntries(rows));
-        })
-        .catch((err) => {
-          if (active) setEntriesError(err.message || "Could not load recent entries.");
-        });
-    };
-    window.addEventListener("ledger:entry-saved", reload);
-    return () => {
-      active = false;
-      window.removeEventListener("ledger:entry-saved", reload);
-    };
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    setDuesLoading(true);
-    setDuesError("");
-    dashboardApi.supplierDues({}, { signal: controller.signal })
-      .then((rows) => {
-        if (active) {
-          setSupplierDues((rows || []).reduce(
-            (total, row) => total + Math.max(0, Number(row.amount_due || 0)), 0
-          ));
-        }
-      })
-      .catch((err) => {
-        if (active) setDuesError(err.message || "Could not load supplier dues.");
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-        if (active) setDuesLoading(false);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [duesRetry]);
-
-  useEffect(() => {
-    forecastApi.nextMonth()
-      .then(setForecast)
-      .catch((err) => setForecastError(err.message || "Could not load forecast."));
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    setGlanceLoading(true);
-    setGlanceError("");
-    dashboardApi.insights(params, { signal: controller.signal })
-      .then((data) => {
-        if (active) setGlance(data?.summary_text || data?.sentences?.join(" ") || "");
-      })
-      .catch((err) => {
-        if (active) setGlanceError(err.message || "Could not load summary.");
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-        if (active) setGlanceLoading(false);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [params.from, params.to, params.supplier_id, params.category, glanceRetry]);
+  const entriesQuery = useQuery({ queryKey: queryKeys.entries, queryFn: fetchLedgerEntries });
+  const entries = (entriesQuery.data || []).slice(0, 5).map((entry) => ({
+    ...entry,
+    type: entry.type === "sale" ? "Sale" : entry.type === "purchase" ? "Purchase" : "Expense",
+  }));
+  const duesQuery = useQuery({
+    queryKey: queryKeys.dashboard.supplierDues({}),
+    queryFn: ({ signal }) => dashboardApi.supplierDues({}, { signal }),
+  });
+  const supplierDues = (duesQuery.data || []).reduce(
+    (total, row) => total + Math.max(0, Number(row.amount_due || 0)), 0
+  );
+  const duesError = duesQuery.isError && !duesQuery.data ? duesQuery.error.message : "";
+  const duesLoading = duesQuery.isPending;
+  const forecastQuery = useQuery({
+    queryKey: queryKeys.forecast,
+    queryFn: forecastApi.nextMonth,
+  });
+  const forecast = forecastQuery.data;
+  const forecastError = forecastQuery.isError && !forecastQuery.data ? forecastQuery.error.message : "";
+  const glanceQuery = useQuery({
+    queryKey: queryKeys.dashboard.insights(params),
+    queryFn: ({ signal }) => dashboardApi.insights(params, { signal }),
+    enabled: Boolean(params.from && params.to),
+  });
+  const glance = glanceQuery.data?.summary_text || glanceQuery.data?.sentences?.join(" ") || "";
+  const glanceError = glanceQuery.isError && !glanceQuery.data ? glanceQuery.error.message : "";
+  const glanceLoading = glanceQuery.isPending;
+  const entriesError = entriesQuery.isError && !entriesQuery.data ? entriesQuery.error.message : "";
+  const pullToRefresh = usePullToRefresh([
+    queryKeys.dashboard.all,
+    queryKeys.entries,
+    queryKeys.forecast,
+  ]);
 
   const profitChange = changes.net_profit;
   const currentProfit = Number(summary?.net_profit || 0);
@@ -330,7 +266,12 @@ export default function MobileHome({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" {...pullToRefresh.handlers}>
+      {(pullToRefresh.pullDistance > 0 || pullToRefresh.refreshing) && (
+        <p role="status" className="text-center text-xs font-medium text-indigo-700">
+          {pullToRefresh.refreshing || pullToRefresh.pullDistance >= 72 ? "Refreshing…" : "Pull to refresh"}
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <div className="mobile-period-chips flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1">
           {MOBILE_PERIODS.map((item) => (
@@ -364,7 +305,7 @@ export default function MobileHome({
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-medium text-slate-500">Net profit · {selectedPeriod}</p>
+            <p className="font-sans text-[13px] font-medium text-slate-600" style={{ fontFamily: 'Roboto, "Noto Sans", sans-serif' }}>Net profit · {selectedPeriod}</p>
             {loading ? (
               <AmountSkeleton large />
             ) : summaryError ? (
@@ -377,11 +318,11 @@ export default function MobileHome({
             )}
           </div>
           {!loading && !summaryError && (
-            <p className={`pt-1 text-sm font-semibold ${
+            <p className={`flex flex-wrap items-center gap-x-1 pt-1 text-sm font-semibold ${
               !showProfitPercent ? "text-slate-500" : profitChange >= 0 ? "text-emerald-700" : "text-red-600"
             }`}>
               {showProfitPercent
-                ? `${profitChange >= 0 ? "↑" : "↓"} ${Math.abs(profitChange).toFixed(1)}%`
+                ? <><span>{profitChange >= 0 ? "↑" : "↓"} {Math.abs(profitChange).toFixed(1)}%</span><span className="font-normal text-slate-500">vs prev {PREVIOUS_PERIOD_LABELS[period] || "period"}</span></>
                 : `vs ${formatMoney(previousProfit ?? 0)} last period`}
             </p>
           )}
@@ -393,7 +334,7 @@ export default function MobileHome({
             ["Expenses", summary?.total_expenses],
           ].map(([label, amount]) => (
             <div key={label} className="min-w-0">
-              <p className="text-xs text-slate-500">{label}</p>
+              <p className="font-sans text-[13px] text-slate-500">{label}</p>
               {loading ? <AmountSkeleton />
                 : summaryError ? <span className="text-sm text-slate-500">—</span>
                   : <Money value={amount} className="mt-1 text-sm text-slate-900" />}
@@ -429,7 +370,7 @@ export default function MobileHome({
               <span className="min-w-0 max-w-[55%]">
                 <RetryPrompt
                   error={duesError}
-                  onRetry={() => setDuesRetry((count) => count + 1)}
+                  onRetry={() => duesQuery.refetch()}
                   label="supplier dues"
                 />
               </span>
@@ -455,7 +396,7 @@ export default function MobileHome({
         {glanceError ? (
           <RetryPrompt
             error={glanceError}
-            onRetry={() => setGlanceRetry((count) => count + 1)}
+            onRetry={() => glanceQuery.refetch()}
             label="business summary"
             align="left"
           />
@@ -484,26 +425,32 @@ export default function MobileHome({
 
       <SalesTrend params={params} />
 
-      <button
-        type="button"
-        onClick={() => navigate("/forecast")}
-        className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left"
-      >
-        {forecastError ? (
-          <span role="alert" className="text-sm text-red-700">{forecastError}</span>
-        ) : forecast ? (
-          <>
-            <span className="block text-base font-semibold text-slate-900">
-              {formatMonth(forecast.month)} · {formatMoney(forecast.predicted_total)} expected
-            </span>
-            <span className="mt-1 block text-xs text-slate-500">
-              Expected range: {formatMoney(forecast.lower)} – {formatMoney(forecast.upper)}
-            </span>
-          </>
-        ) : (
-          <span className="text-sm text-slate-500">Loading forecast…</span>
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <Link to="/forecast" className="flex min-h-11 items-center justify-between gap-2">
+          <span className="min-w-0">
+            {forecastError ? (
+              <span role="alert" className="text-sm text-red-700">Couldn’t load forecast: {forecastError}</span>
+            ) : forecast ? (
+              <>
+                <span className="block text-base font-semibold text-slate-900">
+                  {formatMonth(forecast.month)} · {formatMoney(forecast.predicted_total)} expected
+                </span>
+                <span className="mt-1 block text-xs text-slate-500">
+                  Expected range: {formatMoney(forecast.lower)} – {formatMoney(forecast.upper)}
+                </span>
+              </>
+            ) : (
+              <span role="status" aria-label="Loading forecast" className="block h-5 w-48 animate-pulse rounded bg-slate-200" />
+            )}
+          </span>
+          <span aria-hidden="true" className="text-xl text-slate-400">›</span>
+        </Link>
+        {forecastError && (
+          <button type="button" onClick={() => forecastQuery.refetch()} className="mt-1 min-h-11 text-sm font-semibold text-indigo-700">
+            Retry
+          </button>
         )}
-      </button>
+      </section>
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
@@ -513,7 +460,14 @@ export default function MobileHome({
           </Link>
         </div>
         {entriesError ? (
-          <p role="alert" className="p-4 text-sm text-red-700">{entriesError}</p>
+          <p role="alert" className="p-4 text-sm text-red-700">
+            Couldn’t load entries · <button type="button" onClick={() => entriesQuery.refetch()} className="font-semibold underline">Retry</button>
+            <span className="block text-xs">{entriesError}</span>
+          </p>
+        ) : entriesQuery.isPending ? (
+          <div role="status" aria-label="Loading recent entries" className="space-y-3 p-4">
+            {[1, 2, 3].map((row) => <div key={row} className="h-12 animate-pulse rounded-lg bg-slate-100" />)}
+          </div>
         ) : entries.length ? (
           <ul className="divide-y divide-slate-100">
             {entries.map((entry) => (
@@ -568,6 +522,11 @@ export default function MobileHome({
             </div>
             <label className="block text-sm font-medium text-slate-700">
               Supplier
+              {suppliersError && (
+                <span role="alert" className="my-1 block text-xs text-red-700">
+                  Couldn’t load suppliers · <button type="button" onClick={retrySuppliers} className="font-semibold underline">Retry</button>
+                </span>
+              )}
               <select
                 value={supplierId}
                 onChange={(event) => setSupplierId(event.target.value)}

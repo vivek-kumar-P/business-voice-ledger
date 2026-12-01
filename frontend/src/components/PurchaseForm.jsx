@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Trash2 } from "lucide-react";
 import { purchasesApi, suppliersApi } from "../api/client";
 import AlertBanner from "./AlertBanner";
 import DateQuickPicker from "./DateQuickPicker";
-import { formatINR, getTodayStr } from "../utils/format";
+import { formatINR, formatMoney, getTodayStr } from "../utils/format";
 
 const CATEGORIES = [
   "shirt",
@@ -115,11 +116,15 @@ export default function PurchaseForm({
   onSaved,
   onCancel,
   submitLabel = "Save Purchase",
+  mobileReview = false,
+  onMobileStatusChange,
 }) {
   const [header, setHeader] = useState(() => mapInitialHeader(initialData));
   const [items, setItems] = useState(() => mapInitialItems(initialData));
   const [saving, setSaving] = useState(false);
   const [addingSupplier, setAddingSupplier] = useState(false);
+  const [supplierPickerOpen, setSupplierPickerOpen] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -134,6 +139,7 @@ export default function PurchaseForm({
   const billTotal = Math.round((itemsTotal + transportNum) * 100) / 100;
 
   const missingSet = new Set(missingFields || []);
+  const formatFormMoney = mobileReview ? formatMoney : formatINR;
   const highlightClass = (field, currentVal) => {
     const empty = currentVal === "" || currentVal === null || currentVal === undefined;
     return missingSet.has(field) && empty
@@ -144,6 +150,30 @@ export default function PurchaseForm({
   const suggestions = initialData?.supplier_suggestions || [];
   const suggestionIds = new Set(suggestions.map((s) => s.id));
   const remainingSuppliers = suppliers.filter((s) => !suggestionIds.has(s.id));
+  const selectedSupplier = suppliers.find((supplier) => String(supplier.id) === header.supplier_id);
+  const query = supplierSearch.trim().toLowerCase();
+  const matchingSuggestions = suggestions
+    .map((suggestion) => suppliers.find((supplier) => supplier.id === suggestion.id) || suggestion)
+    .filter((supplier) => supplier.name.toLowerCase().includes(query));
+  const matchingRemaining = remainingSuppliers.filter((supplier) => supplier.name.toLowerCase().includes(query));
+  const mobileReason = !header.supplier_id
+    ? "Choose a supplier to save."
+    : !header.purchase_date
+      ? "Choose a purchase date to save."
+      : items.some((item) => !item.item_name.trim() || item.quantity === "" || item.price_per_unit === "")
+        ? "Add an item name, quantity and rate."
+        : header.payment_status === "partial" && header.amount_paid === ""
+          ? "Enter the amount paid to save."
+          : "";
+
+  useEffect(() => {
+    onMobileStatusChange?.({
+      ready: !mobileReason,
+      reason: mobileReason,
+      billTotal: formatMoney(billTotal),
+      saving,
+    });
+  }, [billTotal, mobileReason, onMobileStatusChange, saving]);
 
   function handleHeaderChange(e) {
     const { name, value } = e.target;
@@ -224,7 +254,7 @@ export default function PurchaseForm({
       const paid = Number(header.amount_paid);
       if (Number.isNaN(paid) || paid < 0) return "Amount paid cannot be negative.";
       if (paid > billTotal) {
-        return `Amount paid (${formatINR(paid)}) cannot exceed bill total (${formatINR(billTotal)}).`;
+        return `Amount paid (${formatFormMoney(paid)}) cannot exceed bill total (${formatFormMoney(billTotal)}).`;
       }
     }
 
@@ -293,7 +323,8 @@ export default function PurchaseForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? "voice-review-form" : undefined}
+      className="mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
@@ -307,50 +338,55 @@ export default function PurchaseForm({
               <label className="text-sm font-medium text-slate-700">
                 Supplier <span className="text-red-500">*</span>
               </label>
-              <Link
-                to="/suppliers"
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-              >
-                + Manage suppliers
-              </Link>
-            </div>
-            <select
-              name="supplier_id"
-              value={header.supplier_id}
-              onChange={handleHeaderChange}
-              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none ${highlightClass(
-                "supplier_id",
-                header.supplier_id
-              )}`}
-            >
-              <option value="">Select supplier...</option>
-              {suggestions.length > 0 ? (
-                <>
-                  <optgroup label="Suggested matches">
-                    {suggestions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="All suppliers">
-                    {remainingSuppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                        {s.city ? ` (${s.city})` : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                </>
-              ) : (
-                suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {s.city ? ` (${s.city})` : ""}
-                  </option>
-                ))
+              {!mobileReview && (
+                <Link
+                  to="/suppliers"
+                  className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                >
+                  + Manage suppliers
+                </Link>
               )}
-            </select>
+            </div>
+            {mobileReview ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSupplierSearch("");
+                  setSupplierPickerOpen(true);
+                }}
+                className={`min-h-11 w-full rounded-lg border bg-white px-3 text-left text-sm ${highlightClass("supplier_id", header.supplier_id)}`}
+              >
+                {selectedSupplier?.name || "Choose supplier"}
+              </button>
+            ) : (
+              <select
+                name="supplier_id"
+                value={header.supplier_id}
+                onChange={handleHeaderChange}
+                className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none ${highlightClass(
+                  "supplier_id",
+                  header.supplier_id
+                )}`}
+              >
+                <option value="">Select supplier...</option>
+                {suggestions.length > 0 ? (
+                  <>
+                    <optgroup label="Suggested matches">
+                      {suggestions.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="All suppliers">
+                      {remainingSuppliers.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ""}</option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ""}</option>)
+                )}
+              </select>
+            )}
 
             {initialData?.new_supplier && initialData?.supplier_name && !header.supplier_id && (
               <button
@@ -361,7 +397,9 @@ export default function PurchaseForm({
               >
                 {addingSupplier
                   ? "Adding supplier..."
-                  : `+ Add "${initialData.supplier_name}" as new supplier`}
+                  : mobileReview
+                    ? `+ Add ${initialData.supplier_name} as supplier`
+                    : `+ Add "${initialData.supplier_name}" as new supplier`}
               </button>
             )}
           </div>
@@ -414,6 +452,7 @@ export default function PurchaseForm({
               </label>
               <input
                 type="number"
+                inputMode={mobileReview ? "decimal" : undefined}
                 name="amount_paid"
                 min="0"
                 step="0.01"
@@ -453,6 +492,7 @@ export default function PurchaseForm({
             </label>
             <input
               type="number"
+              inputMode={mobileReview ? "decimal" : undefined}
               name="transport_charge"
               min="0"
               step="0.01"
@@ -484,13 +524,13 @@ export default function PurchaseForm({
           <h3 className="text-base font-semibold text-slate-900">
             Items ({items.length})
           </h3>
-          <button
+          {!mobileReview && <button
             type="button"
             onClick={addItemRow}
             className="rounded-lg border border-indigo-600 px-3 py-1.5 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
           >
             + Add item
-          </button>
+          </button>}
         </div>
 
         <div className="space-y-4">
@@ -500,8 +540,69 @@ export default function PurchaseForm({
               item.category && !CATEGORIES.includes(item.category)
                 ? [item.category, ...CATEGORIES]
                 : CATEGORIES;
-            return (
-              <div
+            return mobileReview ? (
+                <div key={idx} className="relative space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <button
+                    type="button"
+                    onClick={() => removeItemRow(idx)}
+                    disabled={items.length <= 1}
+                    aria-label={`Remove item ${idx + 1}`}
+                    className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-red-600 disabled:opacity-40"
+                  >
+                    <Trash2 aria-hidden="true" size={18} />
+                  </button>
+                  <div className="pr-10">
+                      <label className="mb-1 block text-xs font-medium text-slate-700">Item name *</label>
+                      <input
+                        type="text"
+                        value={item.item_name}
+                        onChange={(e) => handleItemChange(idx, "item_name", e.target.value)}
+                        placeholder="e.g. Cotton shirt"
+                        className={`min-h-11 w-full rounded-lg border bg-white px-3 text-sm ${highlightClass(`items.${idx}.item_name`, item.item_name)}`}
+                      />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="block text-xs text-slate-600">Qty
+                      <input type="number" inputMode="decimal" min="0" step="0.01" value={item.quantity} onChange={(e) => handleItemChange(idx, "quantity", e.target.value)} className={`mt-1 min-h-11 w-full rounded-lg border bg-white px-2 text-sm ${highlightClass(`items.${idx}.quantity`, item.quantity)}`} />
+                    </label>
+                    <label className="block text-xs text-slate-600">Unit
+                      <select value={item.unit} onChange={(e) => handleItemChange(idx, "unit", e.target.value)} className={`mt-1 min-h-11 w-full rounded-lg border bg-white px-2 text-xs ${highlightClass(`items.${idx}.unit`, item.unit)}`}>
+                        {UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-xs text-slate-600">Rate (₹)
+                      <input type="number" inputMode="decimal" min="0" step="0.01" value={item.price_per_unit} onChange={(e) => handleItemChange(idx, "price_per_unit", e.target.value)} className={`mt-1 min-h-11 w-full rounded-lg border bg-white px-2 text-sm ${highlightClass(`items.${idx}.price_per_unit`, item.price_per_unit)}`} />
+                    </label>
+                  </div>
+                  <p className="text-right text-sm font-semibold text-slate-800">Line total: {formatMoney(lineTotal)}</p>
+                  <details className="border-t border-slate-100 pt-2">
+                    <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-indigo-700">More details</summary>
+                    <div className="grid grid-cols-2 gap-3 pt-2">
+                      <label className="text-xs text-slate-600">Category
+                        <select value={item.category} onChange={(e) => handleItemChange(idx, "category", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                          <option value="">Select…</option>{catOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs text-slate-600">Size
+                        <input value={item.size} onChange={(e) => handleItemChange(idx, "size", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+                      </label>
+                      <label className="text-xs text-slate-600">Colour
+                        <input value={item.colour} onChange={(e) => handleItemChange(idx, "colour", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+                      </label>
+                      <label className="text-xs text-slate-600">Brand
+                        <input value={item.brand} onChange={(e) => handleItemChange(idx, "brand", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+                      </label>
+                      <label className="text-xs text-slate-600">Discount (₹)
+                        <input type="number" inputMode="decimal" min="0" step="0.01" value={item.discount} onChange={(e) => handleItemChange(idx, "discount", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+                      </label>
+                      <label className="text-xs text-slate-600">GST %
+                        <input type="number" inputMode="decimal" min="0" step="0.01" value={item.gst_percent} onChange={(e) => handleItemChange(idx, "gst_percent", e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+                      </label>
+                    </div>
+                  </details>
+                </div>
+              ) : (
+                <div
                 key={idx}
                 className="rounded-lg border border-slate-200 bg-slate-50/60 p-4"
               >
@@ -702,14 +803,15 @@ export default function PurchaseForm({
                     />
                   </div>
                 </div>
-              </div>
-            );
+                </div>
+              );
           })}
         </div>
+        {mobileReview && <button type="button" onClick={addItemRow} className="min-h-11 w-full rounded-lg border border-indigo-600 text-sm font-semibold text-indigo-700">+ Add item</button>}
       </div>
 
       {/* Summary & Submit */}
-      <div className="flex flex-col gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+      {!mobileReview && <div className="flex flex-col gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-6 text-sm">
           <div>
             <span className="text-slate-500">Items total: </span>
@@ -749,7 +851,27 @@ export default function PurchaseForm({
             {saving ? "Saving..." : submitLabel}
           </button>
         </div>
-      </div>
+      </div>}
+
+      {mobileReview && supplierPickerOpen && (
+        <div className="fixed inset-0 z-[80] flex items-end bg-slate-950/40" onClick={() => setSupplierPickerOpen(false)}>
+          <section role="dialog" aria-modal="true" aria-label="Choose supplier" className="max-h-[80dvh] w-full overflow-y-auto rounded-t-2xl bg-white px-4 pb-6 pt-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)" }} onClick={(event) => event.stopPropagation()}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-300" />
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-900">Choose supplier</h3>
+              <button type="button" onClick={() => setSupplierPickerOpen(false)} aria-label="Close supplier list" className="min-h-11 min-w-11 text-xl text-slate-500">×</button>
+            </div>
+            <input autoFocus type="search" value={supplierSearch} onChange={(event) => setSupplierSearch(event.target.value)} placeholder="Search suppliers" className="mb-3 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm" />
+            {matchingSuggestions.length > 0 && <p className="mb-1 text-xs font-semibold text-slate-500">Suggestions</p>}
+            {[...matchingSuggestions, ...matchingRemaining].map((supplier) => (
+              <button key={supplier.id} type="button" onClick={() => { setHeader((previous) => ({ ...previous, supplier_id: String(supplier.id) })); setSupplierPickerOpen(false); }} className="min-h-12 w-full border-b border-slate-100 text-left text-sm text-slate-800">
+                {supplier.name}{supplier.city ? ` · ${supplier.city}` : ""}
+              </button>
+            ))}
+            {matchingSuggestions.length + matchingRemaining.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No suppliers found.</p>}
+          </section>
+        </div>
+      )}
     </form>
   );
 }

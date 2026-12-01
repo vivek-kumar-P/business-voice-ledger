@@ -89,14 +89,14 @@ export default function EditSalesModal({ entry, onClose, onSaved }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="mobile-entry-form space-y-5">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-slate-900">Edit Sales Entry #{entry.id}</h3>
         <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700">✕ Close</button>
       </div>
       <AlertBanner type="error">{error}</AlertBanner>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">Period type *</label>
           <div className="inline-flex w-full rounded-lg border border-slate-300 bg-slate-50 p-1">
@@ -138,7 +138,7 @@ export default function EditSalesModal({ entry, onClose, onSaved }) {
           </div>
         ))}
 
-        <div className="sm:col-span-2">
+        <div className="md:col-span-2">
           <label className="mb-1 block text-sm font-medium text-slate-700">Notes</label>
           <input type="text" name="notes" value={form.notes} onChange={handleChange}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none" />
@@ -159,23 +159,23 @@ export default function EditSalesModal({ entry, onClose, onSaved }) {
               </button>
             </div>
             {items.map((row, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end rounded-lg border border-slate-200 bg-slate-50 p-2">
-                <div className="col-span-5">
+              <div key={idx} className="grid grid-cols-1 items-end gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 md:grid-cols-12">
+                <div className="col-span-1 md:col-span-5">
                   <label className="mb-1 block text-xs font-medium text-slate-700">Item *</label>
                   <input type="text" value={row.item_name} onChange={(e) => handleItemChange(idx, "item_name", e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-1 md:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-slate-700">Qty *</label>
                   <input type="number" min="0" value={row.quantity} onChange={(e) => handleItemChange(idx, "quantity", e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-1 md:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-slate-700">Price</label>
                   <input type="number" min="0" value={row.price} onChange={(e) => handleItemChange(idx, "price", e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
                 </div>
-                <div className="col-span-1 text-right">
+                <div className="col-span-1 text-right md:col-span-1">
                   <button type="button" onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                     className="text-xs font-medium text-red-600 hover:text-red-800">✕</button>
                 </div>

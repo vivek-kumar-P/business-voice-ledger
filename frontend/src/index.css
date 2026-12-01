@@ -24,3 +24,49 @@ body,
 .mobile-period-chips::-webkit-scrollbar {
   display: none;
 }
+
+@media (max-width: 767px) {
+  .mobile-voice-flow {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  .mobile-entry-form input:not([type="checkbox"]),
+  .mobile-entry-form select,
+  .mobile-entry-form textarea {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .mobile-entry-form label:not(.inline-flex) {
+    display: block;
+    font-size: 12px;
+  }
+
+  .mobile-entry-form button {
+    min-height: 44px;
+  }
+
+  .mobile-entry-form .grid {
+    row-gap: 12px;
+  }
+
+  .voice-form-review #voice-review-form .grid.grid-cols-1 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .voice-form-review #voice-review-form input:not([type="checkbox"]),
+  .voice-form-review #voice-review-form select,
+  .voice-form-review #voice-review-form textarea {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .voice-form-review #voice-review-form button,
+  .voice-form-review #voice-review-form summary {
+    min-height: 44px;
+  }
+
+  .voice-form-review #voice-review-form label {
+    font-size: 12px;
+  }
+}

@@ -71,14 +71,14 @@ export default function EditExpenseModal({ expense, onClose, onSaved }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="mobile-entry-form space-y-5">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-slate-900">Edit Expense #{expense.id}</h3>
         <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700">✕ Close</button>
       </div>
       <AlertBanner type="error">{error}</AlertBanner>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">Date *</label>
           <input type="date" name="expense_date" max={todayStr} value={form.expense_date}
@@ -118,7 +118,7 @@ export default function EditExpenseModal({ expense, onClose, onSaved }) {
             Recurring monthly
           </label>
         </div>
-        <div className="sm:col-span-2 lg:col-span-3">
+        <div className="md:col-span-2 lg:col-span-3">
           <label className="mb-1 block text-sm font-medium text-slate-700">Notes</label>
           <input type="text" name="notes" value={form.notes} onChange={handleChange}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none" />

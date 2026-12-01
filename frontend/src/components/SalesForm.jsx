@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { salesApi } from "../api/client";
 import AlertBanner from "./AlertBanner";
 import DateQuickPicker from "./DateQuickPicker";
-import { formatINR, getTodayStr } from "../utils/format";
+import { formatINR, formatMoney, getTodayStr } from "../utils/format";
 
 function createInitialForm() {
   return {
@@ -67,6 +67,8 @@ export default function SalesForm({
   onSaved,
   onCancel,
   submitLabel = "Save Sales",
+  mobileReview = false,
+  onMobileStatusChange,
 }) {
   const [form, setForm] = useState(() => mapInitialForm(initialData));
   const [items, setItems] = useState(() => mapInitialItems(initialData));
@@ -107,6 +109,18 @@ export default function SalesForm({
     form.online_received !== "";
   const liveDiff = Math.round(Math.abs(receivedTotal - expectedTotal) * 100) / 100;
   const showLiveWarning = hasAllRequiredAmounts && liveDiff > 1;
+  const mobileReason = !form.entry_date
+    ? "Choose a sales date to save."
+    : form.total_sales === ""
+      ? "Enter total sales to save."
+      : form.cash_received === "" || form.online_received === ""
+        ? "Enter cash and online amounts to save."
+        : "";
+  const formatFormMoney = mobileReview ? formatMoney : formatINR;
+
+  useEffect(() => {
+    onMobileStatusChange?.({ ready: !mobileReason, reason: mobileReason, billTotal: "", saving });
+  }, [mobileReason, onMobileStatusChange, saving]);
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -244,7 +258,8 @@ export default function SalesForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? "voice-review-form" : undefined}
+      className="mobile-entry-form space-y-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
@@ -285,6 +300,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="total_sales"
             min="0"
             step="0.01"
@@ -304,6 +320,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="cash_received"
             min="0"
             step="0.01"
@@ -323,6 +340,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="online_received"
             min="0"
             step="0.01"
@@ -342,6 +360,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="card_received"
             min="0"
             step="0.01"
@@ -357,6 +376,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="credit_given"
             min="0"
             step="0.01"
@@ -372,6 +392,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="credit_collected"
             min="0"
             step="0.01"
@@ -387,6 +408,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="num_bills"
             min="0"
             step="1"
@@ -403,6 +425,7 @@ export default function SalesForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="returns_amount"
             min="0"
             step="0.01"
@@ -433,21 +456,21 @@ export default function SalesForm({
           <div>
             <span className="text-slate-600">Received total (cash + online + card): </span>
             <span className="font-semibold text-slate-900">
-              {formatINR(receivedTotal)}
+              {formatFormMoney(receivedTotal)}
             </span>
           </div>
           <div>
             <span className="text-slate-600">Expected (total sales − credit given): </span>
             <span className="font-semibold text-slate-900">
-              {formatINR(expectedTotal)}
+              {formatFormMoney(expectedTotal)}
             </span>
           </div>
         </div>
 
         {showLiveWarning && (
           <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Warning: Received total ({formatINR(receivedTotal)}) differs from expected (
-            {formatINR(expectedTotal)}) by {formatINR(liveDiff)}. You can still save.
+            Warning: Received total ({formatFormMoney(receivedTotal)}) differs from expected (
+            {formatFormMoney(expectedTotal)}) by {formatFormMoney(liveDiff)}. You can still save.
           </div>
         )}
       </div>
@@ -503,6 +526,7 @@ export default function SalesForm({
                   </label>
                   <input
                     type="number"
+                    inputMode={mobileReview ? "decimal" : undefined}
                     min="0"
                     step="0.01"
                     value={row.quantity}
@@ -518,6 +542,7 @@ export default function SalesForm({
                   </label>
                   <input
                     type="number"
+                    inputMode={mobileReview ? "decimal" : undefined}
                     min="0"
                     step="0.01"
                     value={row.price}
@@ -542,7 +567,7 @@ export default function SalesForm({
         )}
       </div>
 
-      <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
+      {!mobileReview && <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
         {onCancel && (
           <button
             type="button"
@@ -559,7 +584,7 @@ export default function SalesForm({
         >
           {saving ? "Saving..." : submitLabel}
         </button>
-      </div>
+      </div>}
     </form>
   );
 }

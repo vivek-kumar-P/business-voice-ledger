@@ -1,42 +1,25 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { salesApi } from "../api/client";
 import AlertBanner from "../components/AlertBanner";
 import SalesForm from "../components/SalesForm";
 import { formatINR } from "../utils/format";
+import { queryKeys } from "../queryKeys";
 
 export default function Sales() {
-  const [recentSales, setRecentSales] = useState([]);
-  const [loadingList, setLoadingList] = useState(true);
+  const salesQuery = useQuery({ queryKey: queryKeys.sales, queryFn: salesApi.list });
+  const recentSales = (salesQuery.data || []).slice(0, 10);
+  const loadingList = salesQuery.isPending;
   const [message, setMessage] = useState(null);
   const [serverWarning, setServerWarning] = useState(null);
   const [error, setError] = useState(null);
 
-  async function loadSales() {
-    setLoadingList(true);
-    try {
-      const data = await salesApi.list();
-      setRecentSales(data.slice(0, 10));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingList(false);
-    }
-  }
-
-  useEffect(() => {
-    loadSales();
-    const onSavedEvent = () => loadSales();
-    window.addEventListener("ledger:entry-saved", onSavedEvent);
-    return () => window.removeEventListener("ledger:entry-saved", onSavedEvent);
-  }, []);
-
-  async function handleSaved(saved) {
+  function handleSaved(saved) {
     setError(null);
     setMessage(
       `Saved ${saved.period_type} sales for ${saved.entry_date} (${formatINR(saved.total_sales)}).`
     );
     setServerWarning(saved.warning || null);
-    await loadSales();
   }
 
   return (
@@ -50,7 +33,7 @@ export default function Sales() {
 
       <AlertBanner type="success">{message}</AlertBanner>
       <AlertBanner type="warning">{serverWarning}</AlertBanner>
-      <AlertBanner type="error">{error}</AlertBanner>
+      <AlertBanner type="error">{error || salesQuery.error?.message}</AlertBanner>
 
       <SalesForm source="form" onSaved={handleSaved} />
 

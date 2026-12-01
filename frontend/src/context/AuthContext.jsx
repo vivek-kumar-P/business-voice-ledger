@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { API_BASE } from "../api/client";
+import { queryClient } from "../queryClient";
 
 const AuthContext = createContext(null);
 
@@ -18,6 +19,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     function onStorage(e) {
       if (e.key === TOKEN_KEY) {
+        queryClient.clear();
         setToken(e.newValue);
         if (!e.newValue) setUser(null);
       }
@@ -27,6 +29,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const _persist = useCallback((tok, usr) => {
+    queryClient.clear();
     if (tok) {
       localStorage.setItem(TOKEN_KEY, tok);
       localStorage.setItem(USER_KEY, JSON.stringify(usr));
@@ -86,7 +89,6 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     _persist(null, null);
-    // Wipe any in-memory caches (pages will remount fresh on next login)
   }, [_persist]);
 
   const value = useMemo(() => ({

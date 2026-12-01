@@ -51,8 +51,8 @@
 
 ## Phase 10: Mobile UI redesign
 - [x] 1. App shell + Home
-- [ ] 2. Voice review
-- [ ] 3. Scan flow
+- [x] 2. Voice review
+- [x] 3. Scan flow
 - [ ] 4. Purchase form
 - [ ] 5. Sales form
 - [ ] 6. Expense form

@@ -1,47 +1,29 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { expensesApi } from "../api/client";
 import AlertBanner from "../components/AlertBanner";
 import ExpenseForm, { formatExpenseCategory } from "../components/ExpenseForm";
 import { formatINR, getTodayStr } from "../utils/format";
+import { queryKeys } from "../queryKeys";
 
 export default function Expenses() {
-  const [recentExpenses, setRecentExpenses] = useState([]);
-  const [monthTotal, setMonthTotal] = useState(0);
-  const [loadingList, setLoadingList] = useState(true);
+  const expensesQuery = useQuery({ queryKey: queryKeys.expenses, queryFn: expensesApi.list });
+  const expenseRows = expensesQuery.data || [];
+  const recentExpenses = expenseRows.slice(0, 10);
+  const loadingList = expensesQuery.isPending;
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
   const currentMonthPrefix = getTodayStr().slice(0, 7);
+  const monthTotal = Math.round(expenseRows
+    .filter((expense) => (expense.expense_date || "").startsWith(currentMonthPrefix))
+    .reduce((sum, expense) => sum + Number(expense.amount || 0), 0) * 100) / 100;
 
-  async function loadExpenses() {
-    setLoadingList(true);
-    try {
-      const data = await expensesApi.list();
-      setRecentExpenses(data.slice(0, 10));
-      const total = data
-        .filter((e) => (e.expense_date || "").startsWith(currentMonthPrefix))
-        .reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      setMonthTotal(Math.round(total * 100) / 100);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingList(false);
-    }
-  }
-
-  useEffect(() => {
-    loadExpenses();
-    const onSavedEvent = () => loadExpenses();
-    window.addEventListener("ledger:entry-saved", onSavedEvent);
-    return () => window.removeEventListener("ledger:entry-saved", onSavedEvent);
-  }, []);
-
-  async function handleSaved(saved) {
+  function handleSaved(saved) {
     setError(null);
     setMessage(
       `Saved ${formatExpenseCategory(saved.category)} expense (${formatINR(saved.amount)}).`
     );
-    await loadExpenses();
   }
 
   return (
@@ -54,7 +36,7 @@ export default function Expenses() {
       </div>
 
       <AlertBanner type="success">{message}</AlertBanner>
-      <AlertBanner type="error">{error}</AlertBanner>
+      <AlertBanner type="error">{error || expensesQuery.error?.message}</AlertBanner>
 
       <ExpenseForm source="form" onSaved={handleSaved} />
 

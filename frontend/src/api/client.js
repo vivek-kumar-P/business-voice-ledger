@@ -1,3 +1,6 @@
+import { queryClient } from "../queryClient";
+import { queryKeys } from "../queryKeys";
+
 export const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 // --- 401 handler ---
@@ -67,12 +70,28 @@ async function request(path, options = {}) {
   return data;
 }
 
+async function mutate(path, options, affectedQueries) {
+  const data = await request(path, options);
+  affectedQueries.forEach((queryKey) => {
+    queryClient.invalidateQueries({ queryKey });
+  });
+  return data;
+}
+
 // --- Suppliers ---
 export const suppliersApi = {
   list:   ()             => request("/suppliers"),
-  create: (payload)      => request("/suppliers",     { method: "POST",   body: JSON.stringify(payload) }),
-  update: (id, payload)  => request(`/suppliers/${id}`, { method: "PUT",  body: JSON.stringify(payload) }),
-  remove: (id)           => request(`/suppliers/${id}`, { method: "DELETE" }),
+  create: async (payload) => {
+    const created = await mutate("/suppliers", { method: "POST", body: JSON.stringify(payload) }, [queryKeys.suppliers, queryKeys.dashboard.all]);
+    queryClient.setQueryData(queryKeys.suppliers, (current) =>
+      current && !current.some((supplier) => supplier.id === created.id)
+        ? [...current, created]
+        : current
+    );
+    return created;
+  },
+  update: (id, payload)  => mutate(`/suppliers/${id}`, { method: "PUT",  body: JSON.stringify(payload) }, [queryKeys.suppliers, queryKeys.dashboard.all]),
+  remove: (id)           => mutate(`/suppliers/${id}`, { method: "DELETE" }, [queryKeys.suppliers, queryKeys.dashboard.all]),
 };
 
 // --- Date query helper ---
@@ -87,25 +106,25 @@ function buildDateQuery(params = {}) {
 // --- Purchases ---
 export const purchasesApi = {
   list:   (params)       => request(`/purchases${buildDateQuery(params)}`),
-  create: (payload)      => request("/purchases",     { method: "POST",   body: JSON.stringify(payload) }),
-  update: (id, payload)  => request(`/purchases/${id}`, { method: "PUT",  body: JSON.stringify(payload) }),
-  remove: (id)           => request(`/purchases/${id}`, { method: "DELETE" }),
+  create: (payload)      => mutate("/purchases",     { method: "POST",   body: JSON.stringify(payload) }, [queryKeys.purchases, queryKeys.entries, queryKeys.dashboard.all]),
+  update: (id, payload)  => mutate(`/purchases/${id}`, { method: "PUT",  body: JSON.stringify(payload) }, [queryKeys.purchases, queryKeys.entries, queryKeys.dashboard.all]),
+  remove: (id)           => mutate(`/purchases/${id}`, { method: "DELETE" }, [queryKeys.purchases, queryKeys.entries, queryKeys.dashboard.all]),
 };
 
 // --- Sales ---
 export const salesApi = {
   list:   (params)       => request(`/sales${buildDateQuery(params)}`),
-  create: (payload)      => request("/sales",         { method: "POST",   body: JSON.stringify(payload) }),
-  update: (id, payload)  => request(`/sales/${id}`,   { method: "PUT",    body: JSON.stringify(payload) }),
-  remove: (id)           => request(`/sales/${id}`,   { method: "DELETE" }),
+  create: (payload)      => mutate("/sales",         { method: "POST",   body: JSON.stringify(payload) }, [queryKeys.sales, queryKeys.entries, queryKeys.dashboard.all, queryKeys.forecast]),
+  update: (id, payload)  => mutate(`/sales/${id}`,   { method: "PUT",    body: JSON.stringify(payload) }, [queryKeys.sales, queryKeys.entries, queryKeys.dashboard.all, queryKeys.forecast]),
+  remove: (id)           => mutate(`/sales/${id}`,   { method: "DELETE" }, [queryKeys.sales, queryKeys.entries, queryKeys.dashboard.all, queryKeys.forecast]),
 };
 
 // --- Expenses ---
 export const expensesApi = {
   list:   (params)       => request(`/expenses${buildDateQuery(params)}`),
-  create: (payload)      => request("/expenses",      { method: "POST",   body: JSON.stringify(payload) }),
-  update: (id, payload)  => request(`/expenses/${id}`, { method: "PUT",   body: JSON.stringify(payload) }),
-  remove: (id)           => request(`/expenses/${id}`, { method: "DELETE" }),
+  create: (payload)      => mutate("/expenses",      { method: "POST",   body: JSON.stringify(payload) }, [queryKeys.expenses, queryKeys.entries, queryKeys.dashboard.all]),
+  update: (id, payload)  => mutate(`/expenses/${id}`, { method: "PUT",  body: JSON.stringify(payload) }, [queryKeys.expenses, queryKeys.entries, queryKeys.dashboard.all]),
+  remove: (id)           => mutate(`/expenses/${id}`, { method: "DELETE" }, [queryKeys.expenses, queryKeys.entries, queryKeys.dashboard.all]),
 };
 
 // --- Dashboard ---
@@ -148,17 +167,17 @@ export const voiceApi = {
 
 // --- Scan ---
 export const scanApi = {
-  parseImage: (file) => {
+  parseImage: (file, options = {}) => {
     const formData = new FormData();
     formData.append("file", file, file.name || "bill.jpg");
-    return request("/scan/parse-image", { method: "POST", body: formData });
+    return request("/scan/parse-image", { method: "POST", body: formData, signal: options.signal });
   },
 };
 
 // --- Forecast ---
 export const forecastApi = {
   nextMonth: ()  => request("/forecast/next-month"),
-  retrain:   ()  => request("/forecast/retrain", { method: "POST" }),
+  retrain:   ()  => mutate("/forecast/retrain", { method: "POST" }, [queryKeys.forecast]),
 };
 
 export default { request, suppliersApi, purchasesApi, salesApi, expensesApi, dashboardApi, voiceApi, scanApi, forecastApi };

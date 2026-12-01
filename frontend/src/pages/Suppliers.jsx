@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { suppliersApi } from "../api/client";
+import { queryKeys } from "../queryKeys";
 
 const EMPTY_FORM = {
   name: "",
@@ -20,30 +22,18 @@ function formatINR(value) {
 }
 
 export default function Suppliers() {
-  const [suppliers, setSuppliers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const suppliersQuery = useQuery({
+    queryKey: queryKeys.suppliers,
+    queryFn: suppliersApi.list,
+  });
+  const suppliers = suppliersQuery.data || [];
+  const loading = suppliersQuery.isPending;
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
-
-  async function loadSuppliers() {
-    setLoading(true);
-    try {
-      const data = await suppliersApi.list();
-      setSuppliers(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadSuppliers();
-  }, []);
 
   function openAddForm() {
     setEditingId(null);
@@ -104,7 +94,6 @@ export default function Suppliers() {
         setMessage(`Added supplier "${payload.name}".`);
       }
       closeForm();
-      await loadSuppliers();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -124,7 +113,6 @@ export default function Suppliers() {
       if (editingId === supplier.id) {
         closeForm();
       }
-      await loadSuppliers();
     } catch (err) {
       setError(err.message);
     }
@@ -158,6 +146,14 @@ export default function Suppliers() {
           {message}
         </div>
       )}
+      {suppliersQuery.isError && !suppliersQuery.data && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          Couldn’t load suppliers.{" "}
+          <button type="button" onClick={() => suppliersQuery.refetch()} className="font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
 
       {error && (
         <div
@@ -183,7 +179,7 @@ export default function Suppliers() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <form onSubmit={handleSubmit} className="mobile-entry-form grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700">
                 Name <span className="text-red-500">*</span>

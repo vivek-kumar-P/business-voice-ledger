@@ -57,6 +57,8 @@ export default function ExpenseForm({
   onSaved,
   onCancel,
   submitLabel = "Save Expense",
+  mobileReview = false,
+  onMobileStatusChange,
 }) {
   const [form, setForm] = useState(() => mapInitialForm(initialData));
   const [saving, setSaving] = useState(false);
@@ -75,6 +77,17 @@ export default function ExpenseForm({
       ? "border-rose-500 ring-1 ring-rose-300 bg-rose-50/40"
       : "border-slate-300";
   };
+  const mobileReason = !form.expense_date
+    ? "Choose an expense date to save."
+    : !form.category
+      ? "Choose an expense category to save."
+      : form.amount === ""
+        ? "Enter the expense amount to save."
+        : "";
+
+  useEffect(() => {
+    onMobileStatusChange?.({ ready: !mobileReason, reason: mobileReason, billTotal: "", saving });
+  }, [mobileReason, onMobileStatusChange, saving]);
 
   function handleChange(e) {
     const { name, type, value, checked } = e.target;
@@ -135,7 +148,8 @@ export default function ExpenseForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
+      id={mobileReview ? "voice-review-form" : undefined}
+      className="mobile-entry-form space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
     >
       <AlertBanner type="error">{error}</AlertBanner>
 
@@ -175,6 +189,7 @@ export default function ExpenseForm({
           </label>
           <input
             type="number"
+            inputMode={mobileReview ? "decimal" : undefined}
             name="amount"
             min="0"
             step="0.01"
@@ -249,7 +264,7 @@ export default function ExpenseForm({
         </div>
       </div>
 
-      <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
+      {!mobileReview && <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
         {onCancel && (
           <button
             type="button"
@@ -266,7 +281,7 @@ export default function ExpenseForm({
         >
           {saving ? "Saving..." : submitLabel}
         </button>
-      </div>
+      </div>}
     </form>
   );
 }

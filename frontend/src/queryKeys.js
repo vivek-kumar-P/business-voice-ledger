@@ -1,0 +1,21 @@
+export const queryKeys = {
+  dashboard: {
+    all: ["dashboard"],
+    compare: (params) => ["dashboard", "compare", params],
+    summary: (params) => ["dashboard", "summary", params],
+    insights: (params) => ["dashboard", "insights", params],
+    salesTrend: (params) => ["dashboard", "sales-trend", params],
+    topSuppliers: (params) => ["dashboard", "top-suppliers", params],
+    topItems: (params) => ["dashboard", "top-items", params],
+    supplierDues: (params) => ["dashboard", "supplier-dues", params],
+    expenseBreakdown: (params) => ["dashboard", "expense-breakdown", params],
+    itemNames: ["dashboard", "item-names"],
+    itemPriceHistory: (item) => ["dashboard", "item-price-history", item],
+  },
+  entries: ["entries"],
+  suppliers: ["suppliers"],
+  purchases: ["purchases"],
+  sales: ["sales"],
+  expenses: ["expenses"],
+  forecast: ["forecast", "next-month"],
+};

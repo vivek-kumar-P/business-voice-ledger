@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { Keyboard } from "@capacitor/keyboard";
 import { ArrowUp, Camera, Mic, Package, Plus, Wallet } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -60,6 +61,13 @@ export default function Layout() {
   const [voiceTrigger, setVoiceTrigger] = useState(0);
   const [scanTrigger,  setScanTrigger]  = useState(0);
   const [voiceSuccess, setVoiceSuccess] = useState(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (!voiceSuccess || !window.matchMedia("(max-width: 767px)").matches) return undefined;
+    const timeout = window.setTimeout(() => setVoiceSuccess(null), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [voiceSuccess]);
 
   function handleLogout() {
     logout();
@@ -91,6 +99,40 @@ export default function Layout() {
       backButtonListener?.remove();
     };
   }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      let active = true;
+      const listeners = [];
+      const addListener = (eventName, callback) => {
+        Keyboard.addListener(eventName, callback).then((listener) => {
+          if (active) listeners.push(listener);
+          else listener.remove();
+        });
+      };
+      addListener("keyboardWillShow", () => setKeyboardOpen(true));
+      addListener("keyboardDidShow", () => setKeyboardOpen(true));
+      addListener("keyboardWillHide", () => setKeyboardOpen(false));
+      addListener("keyboardDidHide", () => setKeyboardOpen(false));
+      return () => {
+        active = false;
+        listeners.forEach((listener) => listener.remove());
+      };
+    }
+
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+    const updateKeyboardState = () => {
+      setKeyboardOpen(window.innerHeight - viewport.height - viewport.offsetTop > 120);
+    };
+    updateKeyboardState();
+    viewport.addEventListener("resize", updateKeyboardState);
+    viewport.addEventListener("scroll", updateKeyboardState);
+    return () => {
+      viewport.removeEventListener("resize", updateKeyboardState);
+      viewport.removeEventListener("scroll", updateKeyboardState);
+    };
+  }, []);
 
   const linkClass = ({ isActive }) =>
     `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
@@ -181,21 +223,32 @@ export default function Layout() {
       </aside>
 
       {/* Main content */}
-      <main className="min-w-0 flex-1 overflow-x-clip p-4 pb-28 sm:p-6 md:overflow-auto md:pb-6 lg:p-8">
+      <main className={`min-w-0 flex-1 overflow-x-clip p-4 ${keyboardOpen ? "pb-6" : "pb-28"} sm:p-6 md:overflow-auto md:pb-6 lg:p-8`}>
         <div className="mx-auto max-w-7xl space-y-4">
           {voiceSuccess && (
-            <AlertBanner type="success">
-              <div className="flex items-center justify-between gap-2">
-                <span>{voiceSuccess}</span>
-                <button
-                  type="button"
-                  onClick={() => setVoiceSuccess(null)}
-                  className="text-xs font-semibold underline"
-                >
-                  Dismiss
-                </button>
+            <>
+              <div className="hidden md:block">
+                <AlertBanner type="success">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>{voiceSuccess}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceSuccess(null)}
+                      className="text-xs font-semibold underline"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </AlertBanner>
               </div>
-            </AlertBanner>
+              <div
+                role="status"
+                className="fixed left-4 right-4 z-[70] rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 shadow-sm md:hidden"
+                style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
+              >
+                {voiceSuccess}
+              </div>
+            </>
           )}
           <Outlet context={{
             openSpeak: () => setVoiceTrigger((n) => n + 1),
@@ -205,7 +258,7 @@ export default function Layout() {
         </div>
       </main>
 
-      <nav
+      {!keyboardOpen && <nav
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-2 pt-1 backdrop-blur md:hidden"
         style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 4px)" }}
@@ -247,7 +300,7 @@ export default function Layout() {
             <span>{item.label}</span>
           </NavLink>
         ))}
-      </nav>
+      </nav>}
 
       {createOpen && (
         <div

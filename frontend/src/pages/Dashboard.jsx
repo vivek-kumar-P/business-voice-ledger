@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -16,6 +17,7 @@ import {
 } from "recharts";
 import { useOutletContext } from "react-router-dom";
 import { dashboardApi, suppliersApi } from "../api/client";
+import { queryKeys } from "../queryKeys";
 import ForecastWidget from "../components/ForecastWidget";
 import MobileHome from "../components/MobileHome";
 import { formatINR, formatLocalDate } from "../utils/format";
@@ -164,17 +166,13 @@ function KpiCard({ label, value, change, loading, colorClass = "text-slate-900" 
 // ─── Insights Card ────────────────────────────────────────────────────────────
 
 function InsightsCard({ params }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!params.from || !params.to) return;
-    setLoading(true);
-    dashboardApi.insights(params)
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [params.from, params.to, params.supplier_id, params.category]);
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.insights(params),
+    queryFn: () => dashboardApi.insights(params),
+    enabled: Boolean(params.from && params.to),
+  });
+  const data = query.data;
+  const loading = query.isPending;
 
   return (
     <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-5 py-4">
@@ -183,6 +181,10 @@ function InsightsCard({ params }) {
       </div>
       {loading ? (
         <div className="mt-2 h-5 w-3/4 animate-pulse rounded bg-indigo-100" />
+      ) : query.isError && !data ? (
+        <button type="button" onClick={() => query.refetch()} className="mt-2 min-h-11 text-left text-sm font-medium text-red-700">
+          Couldn’t load insights · Retry ({query.error.message})
+        </button>
       ) : data?.sentences?.length ? (
         <p className="mt-1.5 text-sm leading-relaxed text-indigo-950">
           {data.summary_text}
@@ -212,6 +214,8 @@ function FilterBar({
   customTo,
   setCustomTo,
   suppliers,
+  suppliersError,
+  retrySuppliers,
   supplierId,
   setSupplierId,
   category,
@@ -285,6 +289,13 @@ function FilterBar({
           ))}
         </select>
       </div>
+      {suppliersError && (
+        <p role="alert" className="w-full text-sm text-red-700">
+          Couldn’t load suppliers ·{" "}
+          <button type="button" onClick={retrySuppliers} className="font-semibold underline">Retry</button>
+          <span className="block text-xs">{suppliersError}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -292,20 +303,16 @@ function FilterBar({
 // ─── Widget: Sales Trend ──────────────────────────────────────────────────────
 
 function SalesTrendWidget({ params }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!params.from || !params.to) return;
-    setLoading(true);
-    setError(null);
-    const group = autoGroup(params.from, params.to);
-    dashboardApi.salesTrend({ from: params.from, to: params.to, group })
-      .then(setData)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [params.from, params.to]);
+  const group = autoGroup(params.from, params.to);
+  const trendParams = { from: params.from, to: params.to, group };
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.salesTrend(trendParams),
+    queryFn: () => dashboardApi.salesTrend(trendParams),
+    enabled: Boolean(params.from && params.to),
+  });
+  const data = query.data;
+  const loading = query.isPending;
+  const error = query.isError && !query.data ? query.error.message : null;
 
   const chartData = useMemo(() => {
     if (!data) return [];
@@ -374,19 +381,15 @@ export function PaymentSplitWidget({ summary, loading }) {
 // ─── Widget: Top Suppliers Bar ────────────────────────────────────────────────
 
 export function TopSuppliersWidget({ params }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!params.from || !params.to) return;
-    setLoading(true);
-    setError(null);
-    dashboardApi.topSuppliers({ ...params, limit: 5 })
-      .then(setData)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [params.from, params.to, params.supplier_id, params.category]);
+  const topSupplierParams = { ...params, limit: 5 };
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.topSuppliers(topSupplierParams),
+    queryFn: () => dashboardApi.topSuppliers(topSupplierParams),
+    enabled: Boolean(params.from && params.to),
+  });
+  const data = query.data;
+  const loading = query.isPending;
+  const error = query.isError && !query.data ? query.error.message : null;
 
   const chartData = useMemo(() => {
     if (!data) return [];
@@ -418,19 +421,15 @@ export function TopSuppliersWidget({ params }) {
 // ─── Widget: Top Categories Bar ───────────────────────────────────────────────
 
 export function TopCategoriesWidget({ params }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!params.from || !params.to) return;
-    setLoading(true);
-    setError(null);
-    dashboardApi.topItems({ ...params, limit: 10 })
-      .then(setData)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [params.from, params.to, params.supplier_id, params.category]);
+  const topItemParams = { ...params, limit: 10 };
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.topItems(topItemParams),
+    queryFn: () => dashboardApi.topItems(topItemParams),
+    enabled: Boolean(params.from && params.to),
+  });
+  const data = query.data;
+  const loading = query.isPending;
+  const error = query.isError && !query.data ? query.error.message : null;
 
   const chartData = useMemo(() => {
     if (!data?.category_totals) return [];
@@ -462,19 +461,15 @@ export function TopCategoriesWidget({ params }) {
 // ─── Widget: Expense Breakdown Donut ─────────────────────────────────────────
 
 export function ExpenseBreakdownWidget({ params }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!params.from || !params.to) return;
-    setLoading(true);
-    setError(null);
-    dashboardApi.expenseBreakdown({ from: params.from, to: params.to })
-      .then(setData)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [params.from, params.to]);
+  const breakdownParams = { from: params.from, to: params.to };
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.expenseBreakdown(breakdownParams),
+    queryFn: () => dashboardApi.expenseBreakdown(breakdownParams),
+    enabled: Boolean(params.from && params.to),
+  });
+  const data = query.data;
+  const loading = query.isPending;
+  const error = query.isError && !query.data ? query.error.message : null;
 
   const chartData = useMemo(() => {
     if (!data) return [];
@@ -508,18 +503,14 @@ export function ExpenseBreakdownWidget({ params }) {
 // ─── Widget: Supplier Dues Table ──────────────────────────────────────────────
 
 export function SupplierDuesWidget({ supplierId, category }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    setLoading(true);
-    setError(null);
-    dashboardApi.supplierDues({ supplier_id: supplierId, category })
-      .then(setData)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [supplierId, category]);
+  const duesParams = { supplier_id: supplierId, category };
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.supplierDues(duesParams),
+    queryFn: ({ signal }) => dashboardApi.supplierDues(duesParams, { signal }),
+  });
+  const data = query.data;
+  const loading = query.isPending;
+  const error = query.isError && !query.data ? query.error.message : null;
 
   return (
     <WidgetCard title="Supplier Dues (all-time)">
@@ -556,29 +547,24 @@ export function SupplierDuesWidget({ supplierId, category }) {
 // ─── Widget: Item Price History ───────────────────────────────────────────────
 
 export function ItemPriceHistoryWidget() {
-  const [itemNames, setItemNames] = useState([]);
+  const itemNamesQuery = useQuery({
+    queryKey: queryKeys.dashboard.itemNames,
+    queryFn: dashboardApi.itemNames,
+  });
+  const itemNames = itemNamesQuery.data || [];
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const historyQuery = useQuery({
+    queryKey: queryKeys.dashboard.itemPriceHistory(selectedItem),
+    queryFn: () => dashboardApi.itemPriceHistory(selectedItem),
+    enabled: Boolean(selectedItem),
+  });
+  const history = historyQuery.data || [];
+  const loading = historyQuery.isPending;
 
   useEffect(() => {
-    dashboardApi.itemNames()
-      .then((names) => {
-        setItemNames(names || []);
-        if (names?.length) setSelectedItem(names[0]);
-      })
-      .catch(() => setItemNames([]));
-  }, []);
-
-  useEffect(() => {
-    if (!selectedItem) return;
-    setLoading(true);
-    dashboardApi.itemPriceHistory(selectedItem)
-      .then((rows) => setHistory(rows || []))
-      .catch(() => setHistory([]))
-      .finally(() => setLoading(false));
-  }, [selectedItem]);
+    if (itemNames.length && !selectedItem) setSelectedItem(itemNames[0]);
+  }, [itemNames, selectedItem]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -637,7 +623,15 @@ export function ItemPriceHistoryWidget() {
 
   return (
     <WidgetCard title="Item Price History (₹ / unit)" action={selectorControls}>
-      {loading ? <Spinner /> : chartData.length === 0 ? (
+      {itemNamesQuery.isError && !itemNamesQuery.data ? (
+        <button type="button" onClick={() => itemNamesQuery.refetch()} className="min-h-11 text-sm font-medium text-red-700">
+          Couldn’t load items · Retry ({itemNamesQuery.error.message})
+        </button>
+      ) : loading ? <Spinner /> : historyQuery.isError && !historyQuery.data ? (
+        <button type="button" onClick={() => historyQuery.refetch()} className="min-h-11 text-sm font-medium text-red-700">
+          Couldn’t load price history · Retry ({historyQuery.error.message})
+        </button>
+      ) : chartData.length === 0 ? (
         <Empty text="No purchase price history for this item." />
       ) : (
         <ResponsiveContainer width="100%" height={280}>
@@ -677,14 +671,16 @@ export default function Dashboard() {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState(todayStr());
 
-  const [suppliers, setSuppliers] = useState([]);
+  const suppliersQuery = useQuery({
+    queryKey: queryKeys.suppliers,
+    queryFn: suppliersApi.list,
+  });
+  const suppliers = suppliersQuery.data || [];
+  const suppliersError = suppliersQuery.isError && !suppliersQuery.data
+    ? suppliersQuery.error.message
+    : "";
   const [supplierId, setSupplierId] = useState("");
   const [category, setCategory] = useState("");
-
-  const [compareData, setCompareData] = useState(null);
-  const [compareError, setCompareError] = useState("");
-  const [compareRetry, setCompareRetry] = useState(0);
-  const [sumLoading, setSumLoading] = useState(true);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 767px)");
@@ -695,13 +691,6 @@ export default function Dashboard() {
     };
     mediaQuery.addEventListener("change", updateViewport);
     return () => mediaQuery.removeEventListener("change", updateViewport);
-  }, []);
-
-  // Load suppliers for the filter dropdown once
-  useEffect(() => {
-    suppliersApi.list()
-      .then((list) => setSuppliers(list || []))
-      .catch(() => setSuppliers([]));
   }, []);
 
   // Resolve effective from/to from selected period
@@ -721,36 +710,16 @@ export default function Dashboard() {
     [from, to, supplierId, category]
   );
 
-  // Fetch current + previous period summary & % changes
-  const fetchCompare = useCallback(() => {
-    if (period === "custom" && (!customFrom || !customTo)) return;
-    const controller = new AbortController();
-    let active = true;
-    const timeout = window.setTimeout(() => controller.abort(), 30000);
-    setSumLoading(true);
-    setCompareError("");
-    dashboardApi.compare(params, { signal: controller.signal })
-      .then((data) => {
-        if (active) setCompareData(data);
-      })
-      .catch((err) => {
-        if (active) {
-          setCompareData(null);
-          setCompareError(err.message || "Could not load profit summary.");
-        }
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-        if (active) setSumLoading(false);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [period, customFrom, customTo, params, compareRetry]);
-
-  useEffect(() => fetchCompare(), [fetchCompare]);
+  const compareQuery = useQuery({
+    queryKey: queryKeys.dashboard.compare(params),
+    queryFn: ({ signal }) => dashboardApi.compare(params, { signal }),
+    enabled: period !== "custom" || Boolean(customFrom && customTo),
+  });
+  const compareData = compareQuery.data;
+  const compareError = compareQuery.isError && !compareData
+    ? compareQuery.error.message
+    : "";
+  const sumLoading = compareQuery.isPending;
 
   const summary = compareData?.current || null;
   const changes = compareData?.changes || {};
@@ -768,7 +737,7 @@ export default function Dashboard() {
         changes={changes}
         loading={sumLoading}
         summaryError={compareError}
-        retrySummary={() => setCompareRetry((count) => count + 1)}
+        retrySummary={() => compareQuery.refetch()}
         period={period}
         setPeriod={setPeriod}
         customFrom={customFrom}
@@ -776,6 +745,8 @@ export default function Dashboard() {
         customTo={customTo}
         setCustomTo={setCustomTo}
         suppliers={suppliers}
+        suppliersError={suppliersError}
+        retrySuppliers={() => suppliersQuery.refetch()}
         supplierId={supplierId}
         setSupplierId={setSupplierId}
         category={category}
@@ -801,6 +772,8 @@ export default function Dashboard() {
         customFrom={customFrom} setCustomFrom={setCustomFrom}
         customTo={customTo} setCustomTo={setCustomTo}
         suppliers={suppliers}
+        suppliersError={suppliersError}
+        retrySuppliers={() => suppliersQuery.refetch()}
         supplierId={supplierId} setSupplierId={setSupplierId}
         category={category} setCategory={setCategory}
       />

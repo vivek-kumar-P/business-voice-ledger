@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { useQuery } from "@tanstack/react-query";
+import { Mic, Square, X } from "lucide-react";
 import { suppliersApi, voiceApi } from "../api/client";
-import { formatINR } from "../utils/format";
+import { formatINR, formatMoney } from "../utils/format";
+import { queryKeys } from "../queryKeys";
 import AlertBanner from "./AlertBanner";
 import ExpenseForm, { formatExpenseCategory } from "./ExpenseForm";
+import MobileEntryReview from "./MobileEntryReview";
 import PurchaseForm from "./PurchaseForm";
 import SalesForm from "./SalesForm";
 
@@ -44,8 +48,157 @@ function deduplicateNotes(notes) {
   return result;
 }
 
+function MobileVoiceFlow({
+  stage,
+  setStage,
+  recording,
+  elapsedSec,
+  transcript,
+  setTranscript,
+  transcriptEditing,
+  setTranscriptEditing,
+  draft,
+  activeType,
+  setActiveType,
+  loading,
+  error,
+  hints,
+  missingFields,
+  suppliers,
+  onParseText,
+  onCancel,
+  onStop,
+  onExample,
+  microphonePermissionDenied,
+  mobileStatus,
+}) {
+  const examples = [
+    "Kal Ravi se 50 shirt 250 mein liye",
+    "Aaj ka sale 18 hazaar",
+  ];
+
+  const chooseExample = (text) => {
+    onExample(text);
+    setStage("type");
+  };
+
+  return (
+    <div
+      data-native-modal
+      className="mobile-voice-flow fixed inset-0 z-[60] flex flex-col bg-slate-50 md:hidden"
+      style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+    >
+      <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+        <div>
+          <h2 className="font-sans text-xl font-semibold text-slate-900">
+            {stage === "recording" ? "Speak an entry" : stage === "type" ? "Type an entry" : "Review entry"}
+          </h2>
+          {stage === "review" && draft && <p className="text-xs text-slate-500">Check details before saving</p>}
+        </div>
+        <button type="button" onClick={onCancel} aria-label="Close voice entry" className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500">
+          <X size={22} />
+        </button>
+      </header>
+
+      {stage === "recording" && (
+        <div className="flex flex-1 flex-col items-center overflow-y-auto px-5 pb-8 pt-8 text-center">
+          <div className="relative mb-5 flex h-28 w-28 items-center justify-center">
+            {recording && <span className="absolute inset-0 animate-ping rounded-full bg-indigo-200 opacity-60" />}
+            <div className={`relative flex h-24 w-24 items-center justify-center rounded-full text-white shadow-sm ${recording ? "bg-rose-600" : "bg-indigo-600"}`}>
+              <Mic size={42} aria-hidden="true" />
+            </div>
+          </div>
+          <p className="font-sans text-2xl font-semibold tabular-nums text-slate-900">
+            {formatTimer(elapsedSec)}
+          </p>
+          <p className="mt-2 max-w-xs text-sm text-slate-600">Say what you bought, sold or spent</p>
+          {recording && <div aria-label="Recording audio level" className="mt-5 flex h-8 items-center gap-1" role="status">{[1, 2, 3, 4, 5, 6, 7].map((bar) => <span key={bar} className="w-1.5 animate-pulse rounded-full bg-indigo-500" style={{ height: `${10 + (bar % 3) * 7}px`, animationDelay: `${bar * 80}ms` }} />)}</div>}
+          <div className="mt-7 w-full max-w-sm">
+            <p className="mb-2 text-xs font-medium text-slate-500">Try saying</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {examples.map((example) => (
+                <button key={example} type="button" onClick={() => chooseExample(example)} className="min-h-11 rounded-full border border-slate-200 bg-white px-3 text-xs text-slate-700">
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-auto flex w-full max-w-sm flex-col gap-2 pt-8">
+            <button type="button" onClick={onStop} disabled={!recording} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-base font-semibold text-white disabled:opacity-50">
+              <Square size={18} fill="currentColor" /> Stop
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-700">Cancel</button>
+              <button type="button" onClick={() => { onExample(transcript); setStage("type"); }} className="min-h-11 rounded-xl border border-indigo-200 bg-indigo-50 text-sm font-semibold text-indigo-700">Type instead</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stage === "type" && (
+        <div className="flex flex-1 flex-col overflow-y-auto px-4 py-4">
+          <p className="mb-3 text-sm text-slate-600">Describe what you bought, sold or spent.</p>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {examples.map((example) => (
+              <button key={example} type="button" onClick={() => setTranscript(example)} className="min-h-11 rounded-full border border-slate-200 bg-white px-3 text-xs text-slate-700">
+                {example}
+              </button>
+            ))}
+          </div>
+          <textarea
+            autoFocus
+            rows={4}
+            value={transcript}
+            onChange={(event) => setTranscript(event.target.value)}
+            placeholder="Type your entry here"
+            className="w-full rounded-xl border border-slate-300 bg-white p-3 text-base"
+          />
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+          <div className="mt-auto flex gap-2 pt-4">
+            <button type="button" onClick={onCancel} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-700">Cancel</button>
+            <button type="button" onClick={onParseText} disabled={loading || !transcript.trim()} className="min-h-11 flex-1 rounded-xl bg-indigo-600 text-sm font-semibold text-white disabled:opacity-50">
+              {loading ? "Understanding…" : "Continue"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stage === "review" && (
+        <MobileEntryReview
+          draft={draft}
+          activeType={activeType}
+          setActiveType={setActiveType}
+          transcript={transcript}
+          setTranscript={setTranscript}
+          transcriptEditing={transcriptEditing}
+          setTranscriptEditing={setTranscriptEditing}
+          hints={hints}
+          missingFields={missingFields}
+          suppliers={suppliers}
+          loading={loading}
+          error={error}
+          microphonePermissionDenied={microphonePermissionDenied}
+          onParseText={onParseText}
+          onCancel={onCancel}
+          mobileStatus={mobileStatus}
+          source="voice"
+        />
+      )}
+    </div>
+  );
+}
+
 export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [mobileFlow, setMobileFlow] = useState(false);
+  const [mobileStage, setMobileStage] = useState("recording");
+  const [transcriptEditing, setTranscriptEditing] = useState(false);
+  const [mobileStatus, setMobileStatus] = useState({
+    ready: false,
+    reason: "Fill the required fields to save.",
+    billTotal: "",
+    saving: false,
+  });
   const [recording, setRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -56,7 +209,12 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState(null);
   const [activeType, setActiveType] = useState("purchase");
-  const [suppliers, setSuppliers] = useState([]);
+  const suppliersQuery = useQuery({
+    queryKey: queryKeys.suppliers,
+    queryFn: suppliersApi.list,
+    enabled: modalOpen,
+  });
+  const suppliers = suppliersQuery.data || [];
 
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
@@ -64,20 +222,15 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   const timerRef = useRef(null);
   const cancelledRef = useRef(false);
 
-  // Load suppliers when modal opens
-  useEffect(() => {
-    if (!modalOpen) return;
-    suppliersApi
-      .list()
-      .then(setSuppliers)
-      .catch(() => {});
-  }, [modalOpen]);
-
   // Allow sidebar "Voice entry" item to open the modal in "Type instead" / ready state
   useEffect(() => {
     if (openTrigger > 0) {
       setError(null);
-      setModalOpen(true);
+      if (window.matchMedia("(max-width: 767px)").matches) {
+        startRecording();
+      } else {
+        setModalOpen(true);
+      }
     }
   }, [openTrigger]);
 
@@ -104,9 +257,17 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
     setError(null);
     setMicrophonePermissionDenied(false);
 
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    if (mobile) {
+      setMobileFlow(true);
+      setMobileStage("recording");
+      setModalOpen(true);
+    }
+
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setError("Microphone recording is not supported in this browser. Use 'Type instead' below.");
       setModalOpen(true);
+      if (mobile) setMobileStage("type");
       return;
     }
 
@@ -141,10 +302,12 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
         if (blob.size === 0) {
           setError("No audio was captured. Please try again or type your entry below.");
           setModalOpen(true);
+          if (mobile) setMobileStage("type");
           return;
         }
 
         setModalOpen(true);
+        if (mobile) setMobileStage("review");
         setLoading(true);
         setLoadingText("Understanding…");
         setError(null);
@@ -189,6 +352,7 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
         setError(`Could not access microphone: ${err.message}. Use 'Type instead' below.`);
       }
       setModalOpen(true);
+      if (mobile) setMobileStage("type");
     }
   }
 
@@ -204,6 +368,7 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
     stopStream();
     setRecording(false);
     setElapsedSec(0);
+    if (mobileFlow) handleDiscard();
   }
 
   async function handleParseText(e) {
@@ -217,6 +382,10 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
     setLoading(true);
     setLoadingText("Understanding…");
     setError(null);
+    if (mobileFlow) {
+      setModalOpen(true);
+      setMobileStage("review");
+    }
     try {
       const parsed = await voiceApi.parse(cleaned);
       setDraft(parsed);
@@ -229,12 +398,28 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   }
 
   function handleDiscard() {
+    cancelledRef.current = true;
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    stopStream();
     setModalOpen(false);
+    setMobileFlow(false);
+    setMobileStage("recording");
+    setTranscriptEditing(false);
     setDraft(null);
     setTranscript("");
     setError(null);
     setMicrophonePermissionDenied(false);
     setLoading(false);
+    setMobileStatus({ ready: false, reason: "Fill the required fields to save.", billTotal: "", saving: false });
+  }
+
+  function handleMobileExample(text) {
+    cancelledRef.current = true;
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    stopStream();
+    setRecording(false);
+    setTranscript(text);
+    setError(null);
   }
 
   useEffect(() => {
@@ -245,13 +430,14 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   }, [modalOpen]);
 
   async function handleSaved(saved) {
+    const formatSavedMoney = mobileFlow ? formatMoney : formatINR;
     let banner = "Voice entry saved.";
     if (activeType === "purchase") {
-      banner = `Voice purchase saved for ${saved.supplier_name || "supplier"} (${formatINR(saved.bill_total)}).`;
+      banner = `Voice purchase saved for ${saved.supplier_name || "supplier"} (${formatSavedMoney(saved.bill_total)}).`;
     } else if (activeType === "sales") {
-      banner = `Voice ${saved.period_type} sales saved for ${saved.entry_date} (${formatINR(saved.total_sales)}).`;
+      banner = `Voice ${saved.period_type} sales saved for ${saved.entry_date} (${formatSavedMoney(saved.total_sales)}).`;
     } else if (activeType === "expense") {
-      banner = `Voice ${formatExpenseCategory(saved.category)} expense saved (${formatINR(saved.amount)}).`;
+      banner = `Voice ${formatExpenseCategory(saved.category)} expense saved (${formatSavedMoney(saved.amount)}).`;
     }
 
     handleDiscard();
@@ -263,11 +449,39 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
 
   const hints = deduplicateNotes(draft?.confidence_notes);
   const missingFields = Array.isArray(draft?.missing_fields) ? draft.missing_fields : [];
+  const mobileFlowProps = {
+    stage: mobileStage,
+    setStage: setMobileStage,
+    recording,
+    elapsedSec,
+    transcript,
+    setTranscript,
+    transcriptEditing,
+    setTranscriptEditing,
+    draft,
+    activeType,
+    setActiveType,
+    loading,
+    error,
+    hints,
+    missingFields,
+    suppliers,
+    onParseText: handleParseText,
+    onCancel: handleDiscard,
+    onStop: stopRecording,
+    onExample: handleMobileExample,
+    microphonePermissionDenied,
+    mobileStatus: {
+      ...mobileStatus,
+      onChange: setMobileStatus,
+      onSaved: handleSaved,
+    },
+  };
 
   return (
     <>
       {/* Floating Mic / Recording Pill (bottom-right on all pages) */}
-      <div className="fixed right-4 bottom-4 z-40 flex items-center gap-2 sm:right-6 sm:bottom-6">
+      <div className="fixed right-4 bottom-4 z-40 hidden items-center gap-2 sm:right-6 sm:bottom-6 md:flex">
         {recording ? (
           <div className="flex items-center gap-3 rounded-full border border-rose-300 bg-rose-600 px-4 py-2.5 text-white shadow-lg">
             <span className="relative flex h-3 w-3">
@@ -315,7 +529,8 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
       </div>
 
       {/* Voice Review / Type-Instead Modal */}
-      {modalOpen && (
+      {modalOpen && mobileFlow && <MobileVoiceFlow {...mobileFlowProps} />}
+      {modalOpen && !mobileFlow && (
         <div
           data-native-modal
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
@@ -449,9 +664,6 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
                   {activeType === "purchase" && (
                     <PurchaseForm
                       suppliers={suppliers}
-                      onSupplierCreated={(created) =>
-                        setSuppliers((prev) => [...prev, created])
-                      }
                       initialData={draft.type === "purchase" ? draft : null}
                       missingFields={draft.type === "purchase" ? missingFields : []}
                       source="voice"

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { purchasesApi, suppliersApi } from "../api/client";
+import { queryKeys } from "../queryKeys";
 import AlertBanner from "./AlertBanner";
 import { formatINR, getTodayStr } from "../utils/format";
 
@@ -61,7 +63,11 @@ function purchaseToFormItems(items) {
 
 export default function EditPurchaseModal({ purchase, onClose, onSaved }) {
   const todayStr = getTodayStr();
-  const [suppliers, setSuppliers] = useState([]);
+  const suppliersQuery = useQuery({
+    queryKey: queryKeys.suppliers,
+    queryFn: suppliersApi.list,
+  });
+  const suppliers = suppliersQuery.data || [];
   const [header, setHeader] = useState(() => purchaseToFormHeader(purchase));
   const [items, setItems] = useState(() => purchaseToFormItems(purchase.items || []));
   const [saving, setSaving] = useState(false);
@@ -70,10 +76,6 @@ export default function EditPurchaseModal({ purchase, onClose, onSaved }) {
   const itemsTotal = items.reduce((sum, i) => sum + computeLineTotal(i), 0);
   const transport = Number(header.transport_charge || 0);
   const billTotal = Math.round((itemsTotal + transport) * 100) / 100;
-
-  useEffect(() => {
-    suppliersApi.list().then(setSuppliers).catch(() => {});
-  }, []);
 
   function handleHeaderChange(e) {
     const { name, value } = e.target;
@@ -151,15 +153,20 @@ export default function EditPurchaseModal({ purchase, onClose, onSaved }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="mobile-entry-form space-y-5">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-slate-900">Edit Purchase #{purchase.id}</h3>
         <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700">✕ Close</button>
       </div>
       <AlertBanner type="error">{error}</AlertBanner>
+      {suppliersQuery.isError && !suppliersQuery.data && (
+        <AlertBanner type="error">
+          Couldn’t load suppliers: {suppliersQuery.error.message}
+        </AlertBanner>
+      )}
 
       {/* Header */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">Supplier *</label>
           <select name="supplier_id" value={header.supplier_id} onChange={handleHeaderChange}
@@ -241,7 +248,7 @@ export default function EditPurchaseModal({ purchase, onClose, onSaved }) {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-3 lg:grid-cols-4">
               {[
                 ["item_name", "Item name *", "text"],
                 ["category", "Category", "select-category"],

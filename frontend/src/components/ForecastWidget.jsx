@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Area,
   CartesianGrid,
@@ -11,6 +12,8 @@ import {
   YAxis,
 } from "recharts";
 import { forecastApi } from "../api/client";
+import { queryKeys } from "../queryKeys";
+import { queryClient } from "../queryClient";
 import { formatINR } from "../utils/format";
 
 function formatMonthLabel(ym) {
@@ -116,34 +119,27 @@ function ForecastTooltip({ active, payload, label }) {
 }
 
 export default function ForecastWidget() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const forecastQuery = useQuery({
+    queryKey: queryKeys.forecast,
+    queryFn: forecastApi.nextMonth,
+  });
+  const data = forecastQuery.data;
+  const loading = forecastQuery.isPending;
   const [retraining, setRetraining] = useState(false);
   const [error, setError] = useState("");
   const [showMapeTip, setShowMapeTip] = useState(false);
 
-  const loadForecast = useCallback(() => {
-    setLoading(true);
-    setError("");
-    forecastApi
-      .nextMonth()
-      .then(setData)
-      .catch((err) => setError(err.message || "Failed to load sales forecast."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    loadForecast();
-  }, [loadForecast]);
-
-  const handleRetrain = () => {
+  const handleRetrain = async () => {
     setRetraining(true);
     setError("");
-    forecastApi
-      .retrain()
-      .then(setData)
-      .catch((err) => setError(err.message || "Failed to retrain forecast model."))
-      .finally(() => setRetraining(false));
+    try {
+      const updated = await forecastApi.retrain();
+      queryClient.setQueryData(queryKeys.forecast, updated);
+    } catch (err) {
+      setError(err.message || "Failed to retrain forecast model.");
+    } finally {
+      setRetraining(false);
+    }
   };
 
   // Combine last 90 days of actuals + next month's forecast into one timeline
@@ -194,7 +190,7 @@ export default function ForecastWidget() {
         <button
           type="button"
           onClick={handleRetrain}
-          disabled={loading || retraining}
+          disabled={forecastQuery.isFetching || retraining}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {retraining ? (
@@ -224,9 +220,10 @@ export default function ForecastWidget() {
           <div className="flex items-center justify-center py-10">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
           </div>
-        ) : error ? (
+        ) : error || (forecastQuery.isError && !data) ? (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+            {error || forecastQuery.error.message}
+            {!data && <button type="button" onClick={() => forecastQuery.refetch()} className="ml-1 font-semibold underline">Retry</button>}
           </div>
         ) : data?.model_used === "insufficient_data" ? (
           <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">

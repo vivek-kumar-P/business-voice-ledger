@@ -1,17 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
+import { useQuery } from "@tanstack/react-query";
+import { Camera as CameraIcon } from "lucide-react";
 import { scanApi, suppliersApi } from "../api/client";
-import { formatINR } from "../utils/format";
+import { formatINR, formatMoney } from "../utils/format";
+import { queryKeys } from "../queryKeys";
 import AlertBanner from "./AlertBanner";
 import ExpenseForm, { formatExpenseCategory } from "./ExpenseForm";
+import MobileEntryReview from "./MobileEntryReview";
 import PurchaseForm from "./PurchaseForm";
 import SalesForm from "./SalesForm";
 
 export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   const [modalOpen, setModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [mobileStage, setMobileStage] = useState("source");
+  const [mobileStatus, setMobileStatus] = useState({
+    ready: false,
+    reason: "Fill the required fields to save.",
+    billTotal: "",
+    saving: false,
+  });
 
   const [previewUrl, setPreviewUrl] = useState(null);
   const [photoCollapsed, setPhotoCollapsed] = useState(false);
@@ -21,24 +33,30 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
   const [docType, setDocType] = useState(null);
   const [draft, setDraft] = useState(null);
   const [activeType, setActiveType] = useState("purchase");
-  const [suppliers, setSuppliers] = useState([]);
+  const suppliersQuery = useQuery({
+    queryKey: queryKeys.suppliers,
+    queryFn: suppliersApi.list,
+    enabled: modalOpen,
+  });
+  const suppliers = suppliersQuery.data || [];
 
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
+  const selectedFileRef = useRef(null);
+  const parseControllerRef = useRef(null);
 
-  // Load suppliers when modal opens
   useEffect(() => {
-    if (!modalOpen) return;
-    suppliersApi
-      .list()
-      .then(setSuppliers)
-      .catch(() => {});
-  }, [modalOpen]);
+    const mediaQuery = window.matchMedia("(max-width: 767px)");
+    const updateViewport = (event) => setIsMobile(event.matches);
+    mediaQuery.addEventListener("change", updateViewport);
+    return () => mediaQuery.removeEventListener("change", updateViewport);
+  }, []);
 
   // Allow sidebar "Scan bill" item to open the modal
   useEffect(() => {
     if (openTrigger > 0) {
       setError(null);
+      if (window.matchMedia("(max-width: 767px)").matches) setMobileStage("source");
       setModalOpen(true);
     }
   }, [openTrigger]);
@@ -62,6 +80,12 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
     setDocType(null);
     setError(null);
     setModalOpen(true);
+    selectedFileRef.current = file;
+    if (isMobile) {
+      setMobileStage("preview");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
 
     try {
@@ -75,6 +99,38 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
       setError(err.message || "Could not scan bill photo. Please try again.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function readSelectedPhoto() {
+    const file = selectedFileRef.current;
+    if (!file) {
+      setError("Choose a bill photo first.");
+      setMobileStage("source");
+      return;
+    }
+    setMobileStage("reading");
+    setLoading(true);
+    setError(null);
+    const controller = new AbortController();
+    parseControllerRef.current = controller;
+    try {
+      const res = await scanApi.parseImage(file, { signal: controller.signal });
+      const nextType = res.doc_type || "unclear";
+      setDocType(nextType);
+      setDraft(res.draft || null);
+      if (res.draft?.type && res.draft.type !== "unclear") setActiveType(res.draft.type);
+      setMobileStage(nextType === "unclear" || res.draft?.type === "unclear" ? "unclear" : "review");
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err.message || "Could not scan bill photo. Please try again.");
+        setMobileStage("preview");
+      }
+    } finally {
+      if (parseControllerRef.current === controller) {
+        parseControllerRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -156,13 +212,23 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
   }, [modalOpen, previewUrl, zoomed]);
 
   function handleDiscard() {
+    parseControllerRef.current?.abort();
+    parseControllerRef.current = null;
     setModalOpen(false);
     setLoading(false);
     setError(null);
     setCameraPermissionDenied(false);
     setDraft(null);
     setDocType(null);
+    setMobileStage("source");
     setZoomed(false);
+    setMobileStatus({
+      ready: false,
+      reason: "Fill the required fields to save.",
+      billTotal: "",
+      saving: false,
+    });
+    selectedFileRef.current = null;
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -170,13 +236,14 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
   }
 
   function handleSaved(saved) {
+    const formatSavedMoney = isMobile ? formatMoney : formatINR;
     let banner = "Scanned entry saved.";
     if (activeType === "purchase") {
-      banner = `Scanned purchase saved for ${saved.supplier_name || "supplier"} (${formatINR(saved.bill_total)}).`;
+      banner = `Scanned purchase saved for ${saved.supplier_name || "supplier"} (${formatSavedMoney(saved.bill_total)}).`;
     } else if (activeType === "sales") {
-      banner = `Scanned ${saved.period_type} sales saved for ${saved.entry_date} (${formatINR(saved.total_sales)}).`;
+      banner = `Scanned ${saved.period_type} sales saved for ${saved.entry_date} (${formatSavedMoney(saved.total_sales)}).`;
     } else if (activeType === "expense") {
-      banner = `Scanned ${formatExpenseCategory(saved.category)} expense saved (${formatINR(saved.amount)}).`;
+      banner = `Scanned ${formatExpenseCategory(saved.category)} expense saved (${formatSavedMoney(saved.amount)}).`;
     }
 
     handleDiscard();
@@ -231,8 +298,118 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
         </svg>
       </button>
 
+      {modalOpen && isMobile && (
+        <div
+          data-native-modal
+          className="fixed inset-0 z-50 flex flex-col bg-slate-50"
+          style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+        >
+          <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+            <h2 className="text-xl font-semibold text-slate-900">
+              {mobileStage === "source" ? "Scan bill" : mobileStage === "preview" ? "Check photo" : mobileStage === "reading" ? "Reading bill" : mobileStage === "unclear" ? "Photo unclear" : "Review bill"}
+            </h2>
+            <button type="button" onClick={handleDiscard} aria-label="Close scan" className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500">
+              <span aria-hidden="true" className="text-2xl">×</span>
+            </button>
+          </header>
+
+          {mobileStage === "source" && (
+            <div className="fixed inset-0 z-10 flex items-end bg-slate-950/40" onClick={handleDiscard}>
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-label="Choose bill photo source"
+                className="w-full space-y-3 rounded-t-2xl bg-white px-4 pb-6 pt-3"
+                style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)" }}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-300" />
+                <h3 className="text-base font-semibold text-slate-900">Add bill photo</h3>
+                <button type="button" onClick={chooseCamera} className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-slate-200 px-4 text-left text-sm font-medium text-slate-800">
+                  <CameraIcon aria-hidden="true" size={20} /> Take photo
+                </button>
+                <button type="button" onClick={chooseGallery} className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-slate-200 px-4 text-left text-sm font-medium text-slate-800">
+                  <span aria-hidden="true">▧</span> Choose from gallery
+                </button>
+                <p className="text-xs text-slate-500">Flat bill, good light, all edges visible</p>
+                {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+                {cameraPermissionDenied && (
+                  <button type="button" onClick={() => window.BvlNative?.openAppSettings()} className="min-h-11 text-sm font-semibold text-indigo-700 underline">
+                    Open app settings
+                  </button>
+                )}
+              </section>
+            </div>
+          )}
+
+          {mobileStage === "preview" && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+              {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
+              {previewUrl && <img src={previewUrl} alt="Bill photo preview" className="max-h-[65vh] w-full rounded-xl border border-slate-200 bg-white object-contain" />}
+              <div className="mt-auto grid grid-cols-2 gap-2 pt-4">
+                <button type="button" onClick={chooseCamera} className="min-h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Retake</button>
+                <button type="button" onClick={readSelectedPhoto} disabled={!previewUrl} className="min-h-12 rounded-xl bg-indigo-600 text-sm font-semibold text-white disabled:opacity-50">Use photo</button>
+              </div>
+              <button type="button" onClick={chooseGallery} className="mt-2 min-h-11 text-sm font-medium text-indigo-700">Choose another photo</button>
+            </div>
+          )}
+
+          {mobileStage === "reading" && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {previewUrl && (
+                <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                  <img src={previewUrl} alt="Reading bill photo" className="max-h-56 w-full object-contain opacity-40" />
+                  <p className="absolute inset-0 flex items-center justify-center text-base font-semibold text-white">Reading bill…</p>
+                </div>
+              )}
+              <p className="my-3 text-center text-xs text-slate-600">This can take up to 30 seconds.</p>
+              <div role="status" aria-label="Reading bill" className="space-y-3">
+                {[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-200" />)}
+              </div>
+              <button type="button" onClick={handleDiscard} className="mt-4 min-h-12 w-full rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Cancel</button>
+            </div>
+          )}
+
+          {mobileStage === "unclear" && (
+            <div className="flex flex-1 flex-col justify-center p-5">
+              <section className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+                <h3 className="text-base font-semibold">We couldn’t read this photo clearly</h3>
+                <p className="text-sm">{allNotes[0] || "Try a flatter bill, brighter light, and include all edges."}</p>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button type="button" onClick={chooseCamera} className="min-h-12 rounded-xl bg-indigo-600 text-sm font-semibold text-white">Retake</button>
+                  <button type="button" onClick={chooseGallery} className="min-h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Choose another</button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {mobileStage === "review" && draft && (
+            <MobileEntryReview
+              draft={draft}
+              activeType={activeType}
+              setActiveType={setActiveType}
+              showTranscript={false}
+              hints={otherNotes}
+              missingFields={missingFields}
+              mismatchNotes={mismatchNotes}
+              suppliers={suppliers}
+              error={error}
+              onCancel={handleDiscard}
+              mobileStatus={{
+                ...mobileStatus,
+                onChange: setMobileStatus,
+                onSaved: handleSaved,
+              }}
+              source="scan"
+              photoThumbnail={previewUrl}
+              onPreviewImage={() => setZoomed(true)}
+            />
+          )}
+        </div>
+      )}
+
       {/* Scan Review Modal */}
-      {modalOpen && (
+      {modalOpen && !isMobile && (
         <div
           data-native-modal
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
@@ -447,9 +624,6 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
                         {activeType === "purchase" && (
                           <PurchaseForm
                             suppliers={suppliers}
-                            onSupplierCreated={(created) =>
-                              setSuppliers((prev) => [...prev, created])
-                            }
                             initialData={draft.type === "purchase" ? draft : null}
                             missingFields={draft.type === "purchase" ? missingFields : []}
                             source="scan"
@@ -507,6 +681,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
             src={previewUrl}
             alt="Zoomed bill"
             className="max-h-[92vh] max-w-[95vw] object-contain"
+            style={{ touchAction: "pinch-zoom" }}
           />
         </div>
       )}

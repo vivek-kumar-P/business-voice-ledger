@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { expensesApi, purchasesApi, salesApi } from "../api/client";
 import AlertBanner from "../components/AlertBanner";
 import EditExpenseModal from "../components/EditExpenseModal";
 import EditPurchaseModal from "../components/EditPurchaseModal";
 import EditSalesModal from "../components/EditSalesModal";
+import { fetchLedgerEntries } from "../data/entries";
+import usePullToRefresh from "../hooks/usePullToRefresh";
+import { queryKeys } from "../queryKeys";
 import { formatINR, formatLocalDate } from "../utils/format";
-
-const EXPENSE_LABEL = {
-  rent: "Rent", salary: "Salary", electricity: "Electricity",
-  transport: "Transport", packing: "Packing", tea_snacks: "Tea & Snacks",
-  repairs: "Repairs", other: "Other",
-};
 
 const TYPE_BADGE = {
   purchase: "bg-blue-100 text-blue-800",
@@ -33,8 +31,13 @@ function getMonthRange() {
 }
 
 export default function Entries() {
-  const [allRows, setAllRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const entriesQuery = useQuery({
+    queryKey: queryKeys.entries,
+    queryFn: fetchLedgerEntries,
+  });
+  const allRows = entriesQuery.data || [];
+  const loading = entriesQuery.isPending;
+  const pullToRefresh = usePullToRefresh([queryKeys.entries]);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
@@ -45,66 +48,6 @@ export default function Entries() {
 
   // Edit modal state
   const [editRow, setEditRow] = useState(null); // { type, raw }
-
-  async function loadAll() {
-    setLoading(true);
-    try {
-      const [purchases, salesEntries, expenses] = await Promise.all([
-        purchasesApi.list(),
-        salesApi.list(),
-        expensesApi.list(),
-      ]);
-
-      const rows = [
-        ...purchases.map((p) => ({
-          id: `purchase-${p.id}`,
-          rawId: p.id,
-          type: "purchase",
-          date: p.purchase_date,
-          description: p.supplier_name || `Supplier #${p.supplier_id}`,
-          amount: p.bill_total,
-          meta: p.payment_status,
-          warning: false,
-          raw: p,
-        })),
-        ...salesEntries.map((s) => ({
-          id: `sale-${s.id}`,
-          rawId: s.id,
-          type: "sale",
-          date: s.entry_date,
-          description: `${s.period_type === "weekly" ? "Weekly" : "Daily"} sales`,
-          amount: s.total_sales,
-          meta: `Cash ${formatINR(s.cash_received)} · Online ${formatINR(s.online_received)}`,
-          warning: !!s.warning,
-          raw: s,
-        })),
-        ...expenses.map((e) => ({
-          id: `expense-${e.id}`,
-          rawId: e.id,
-          type: "expense",
-          date: e.expense_date,
-          description: EXPENSE_LABEL[e.category] || e.category,
-          amount: e.amount,
-          meta: e.paid_to || e.payment_mode || "—",
-          warning: false,
-          raw: e,
-        })),
-      ];
-
-      rows.sort((a, b) => {
-        if (b.date !== a.date) return b.date.localeCompare(a.date);
-        return b.rawId - a.rawId;
-      });
-
-      setAllRows(rows);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { loadAll(); }, []);
 
   // Apply filters
   const filtered = useMemo(() => {
@@ -150,7 +93,6 @@ export default function Entries() {
       else if (row.type === "sale") await salesApi.remove(row.rawId);
       else await expensesApi.remove(row.rawId);
       setMessage(`Deleted ${label}.`);
-      await loadAll();
     } catch (err) {
       setError(err.message);
     }
@@ -162,14 +104,18 @@ export default function Entries() {
     setError(null);
   }
 
-  async function handleEditSaved() {
+  function handleEditSaved() {
     setEditRow(null);
     setMessage("Entry updated successfully.");
-    await loadAll();
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" {...pullToRefresh.handlers}>
+      {(pullToRefresh.pullDistance > 0 || pullToRefresh.refreshing) && (
+        <p role="status" className="text-center text-xs font-medium text-indigo-700 md:hidden">
+          {pullToRefresh.refreshing || pullToRefresh.pullDistance >= 72 ? "Refreshing…" : "Pull to refresh"}
+        </p>
+      )}
       <div className="hidden md:block">
         <h2 className="text-2xl font-bold text-slate-900">Entries</h2>
         <p className="text-sm text-slate-600">
@@ -178,7 +124,12 @@ export default function Entries() {
       </div>
 
       <AlertBanner type="success">{message}</AlertBanner>
-      <AlertBanner type="error">{error}</AlertBanner>
+      <AlertBanner type="error">{error || (entriesQuery.isError ? entriesQuery.error.message : null)}</AlertBanner>
+      {entriesQuery.isError && !entriesQuery.data && (
+        <button type="button" onClick={() => entriesQuery.refetch()} className="min-h-11 text-sm font-semibold text-indigo-700">
+          Retry loading entries
+        </button>
+      )}
 
       {/* Edit Modal */}
       {editRow && (

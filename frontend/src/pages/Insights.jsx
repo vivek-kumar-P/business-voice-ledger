@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { dashboardApi } from "../api/client";
+import { queryKeys } from "../queryKeys";
 import { formatLocalDate } from "../utils/format";
 import {
   ExpenseBreakdownWidget,
@@ -20,22 +22,21 @@ function monthParams() {
 
 export default function Insights() {
   const params = useMemo(monthParams, []);
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    dashboardApi.summary(params)
-      .then(setSummary)
-      .catch((err) => setError(err.message || "Could not load payment summary."))
-      .finally(() => setLoading(false));
-  }, [params]);
+  const summaryQuery = useQuery({
+    queryKey: queryKeys.dashboard.summary(params),
+    queryFn: () => dashboardApi.summary(params),
+  });
+  const summary = summaryQuery.data;
+  const loading = summaryQuery.isPending;
+  const error = summaryQuery.isError && !summary ? summaryQuery.error.message : "";
 
   return (
     <div className="space-y-3">
       <h1 className="hidden text-2xl font-bold text-slate-900 md:block">Insights</h1>
       {error ? (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>
+        <button type="button" onClick={() => summaryQuery.refetch()} role="alert" className="min-h-11 rounded-xl border border-red-200 bg-red-50 p-4 text-left text-sm text-red-700">
+          Couldn’t load insights · Retry ({error})
+        </button>
       ) : (
         <PaymentSplitWidget summary={summary} loading={loading} />
       )}

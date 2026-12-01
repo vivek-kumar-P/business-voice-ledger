@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { purchasesApi, suppliersApi } from "../api/client";
 import AlertBanner from "../components/AlertBanner";
 import PurchaseForm from "../components/PurchaseForm";
+import { queryKeys } from "../queryKeys";
 import { formatINR } from "../utils/format";
 
 const STATUS_BADGE = {
@@ -11,42 +13,19 @@ const STATUS_BADGE = {
 };
 
 export default function Purchases() {
-  const [suppliers, setSuppliers] = useState([]);
-  const [recentPurchases, setRecentPurchases] = useState([]);
-  const [loadingList, setLoadingList] = useState(true);
+  const suppliersQuery = useQuery({ queryKey: queryKeys.suppliers, queryFn: suppliersApi.list });
+  const purchasesQuery = useQuery({ queryKey: queryKeys.purchases, queryFn: purchasesApi.list });
+  const suppliers = suppliersQuery.data || [];
+  const recentPurchases = (purchasesQuery.data || []).slice(0, 10);
+  const loadingList = purchasesQuery.isPending;
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
-  async function loadInitialData() {
-    setLoadingList(true);
-    try {
-      const [supData, purData] = await Promise.all([
-        suppliersApi.list(),
-        purchasesApi.list(),
-      ]);
-      setSuppliers(supData);
-      setRecentPurchases(purData.slice(0, 10));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingList(false);
-    }
-  }
-
-  useEffect(() => {
-    loadInitialData();
-    const onSavedEvent = () => loadInitialData();
-    window.addEventListener("ledger:entry-saved", onSavedEvent);
-    return () => window.removeEventListener("ledger:entry-saved", onSavedEvent);
-  }, []);
-
-  async function handleSaved(saved) {
+  function handleSaved(saved) {
     setError(null);
     setMessage(
       `Purchase saved for ${saved.supplier_name || "supplier"} (Bill Total: ${formatINR(saved.bill_total)}).`
     );
-    const updated = await purchasesApi.list();
-    setRecentPurchases(updated.slice(0, 10));
   }
 
   return (
@@ -59,13 +38,10 @@ export default function Purchases() {
       </div>
 
       <AlertBanner type="success">{message}</AlertBanner>
-      <AlertBanner type="error">{error}</AlertBanner>
+      <AlertBanner type="error">{error || purchasesQuery.error?.message || suppliersQuery.error?.message}</AlertBanner>
 
       <PurchaseForm
         suppliers={suppliers}
-        onSupplierCreated={(created) =>
-          setSuppliers((prev) => [...prev, created])
-        }
         source="form"
         onSaved={handleSaved}
       />
