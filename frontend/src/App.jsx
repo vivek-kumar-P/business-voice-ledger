@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
+import { SplashScreen } from "@capacitor/splash-screen";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { set401Handler } from "./api/client";
 import Layout from "./components/Layout";
@@ -67,6 +69,13 @@ function AppRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    SplashScreen.hide().catch((error) => {
+      console.error("Could not hide the native splash screen.", error);
+    });
+  }, []);
+
   return (
     <BrowserRouter>
       <AppRoutes />

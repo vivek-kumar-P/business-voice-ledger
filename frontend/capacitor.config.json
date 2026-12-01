@@ -1,5 +1,12 @@
 {
   "appId": "com.vivek.voiceledger",
   "appName": "Voice Ledger",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "launchFadeOutDuration": 0,
+      "backgroundColor": "#4F46E5"
+    }
+  }
 }

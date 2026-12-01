@@ -14,6 +14,7 @@
     "@capacitor/app": "^7.1.2",
     "@capacitor/camera": "^7.0.5",
     "@capacitor/core": "^7.6.11",
+    "@capacitor/splash-screen": "^7.0.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@capacitor/android": "^7.6.11",
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^7.6.11",
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",

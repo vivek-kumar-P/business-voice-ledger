@@ -44,7 +44,7 @@
 
 ## Phase 9: Android app (Capacitor)
 - [x] 1. Capacitor setup + Android project
-- [ ] 2. Native permissions: mic + camera (bill scan)
+- [x] 2. Native permissions: mic + camera (bill scan)
 - [ ] 3. App icon, splash screen, app name
 - [ ] 4. Build + test on my phone
 - [ ] 5. Signed release APK + GitHub Release
