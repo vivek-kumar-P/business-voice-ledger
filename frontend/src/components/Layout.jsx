@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { App } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AlertBanner from "./AlertBanner";
 import ScanAssistant from "./ScanAssistant";
@@ -17,6 +19,7 @@ const NAV_ITEMS = [
 export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [menuOpen,    setMenuOpen]    = useState(false);
   const [voiceTrigger, setVoiceTrigger] = useState(0);
@@ -27,6 +30,32 @@ export default function Layout() {
     logout();
     navigate("/login", { replace: true });
   }
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let active = true;
+    let backButtonListener;
+    App.addListener("backButton", () => {
+      if (document.querySelector("[data-native-modal]")) {
+        window.dispatchEvent(new Event("ledger:back-button"));
+      } else if (location.pathname === "/dashboard" || location.pathname === "/") {
+        App.exitApp();
+      } else if (window.history.state?.idx > 1) {
+        navigate(-1);
+      } else {
+        navigate("/dashboard", { replace: true });
+      }
+    }).then((listener) => {
+      if (active) backButtonListener = listener;
+      else listener.remove();
+    });
+
+    return () => {
+      active = false;
+      backButtonListener?.remove();
+    };
+  }, [location.pathname, navigate]);
 
   const linkClass = ({ isActive }) =>
     `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${

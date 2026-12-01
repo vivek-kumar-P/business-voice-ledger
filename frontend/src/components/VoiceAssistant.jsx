@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { suppliersApi, voiceApi } from "../api/client";
 import { formatINR } from "../utils/format";
 import AlertBanner from "./AlertBanner";
@@ -50,6 +51,7 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
   const [loading, setLoading] = useState(false);
   const [loadingText, setLoadingText] = useState("Understanding…");
   const [error, setError] = useState(null);
+  const [microphonePermissionDenied, setMicrophonePermissionDenied] = useState(false);
 
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState(null);
@@ -100,6 +102,7 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
 
   async function startRecording() {
     setError(null);
+    setMicrophonePermissionDenied(false);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setError("Microphone recording is not supported in this browser. Use 'Type instead' below.");
@@ -177,9 +180,11 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
       stopStream();
       setRecording(false);
       if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-        setError(
-          "Microphone permission was denied. Allow mic access in browser settings or use 'Type instead' below."
-        );
+        const isNative = Capacitor.isNativePlatform();
+        setMicrophonePermissionDenied(isNative);
+        setError(isNative
+          ? "Allow microphone in Settings to use voice entry"
+          : "Microphone permission was denied. Allow mic access in browser settings or use 'Type instead' below.");
       } else {
         setError(`Could not access microphone: ${err.message}. Use 'Type instead' below.`);
       }
@@ -228,8 +233,16 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
     setDraft(null);
     setTranscript("");
     setError(null);
+    setMicrophonePermissionDenied(false);
     setLoading(false);
   }
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const closeOnBack = () => handleDiscard();
+    window.addEventListener("ledger:back-button", closeOnBack);
+    return () => window.removeEventListener("ledger:back-button", closeOnBack);
+  }, [modalOpen]);
 
   async function handleSaved(saved) {
     let banner = "Voice entry saved.";
@@ -303,7 +316,10 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
 
       {/* Voice Review / Type-Instead Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+        <div
+          data-native-modal
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
+        >
           <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-t-2xl bg-slate-50 shadow-2xl sm:rounded-2xl">
             {/* Modal Header */}
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
@@ -323,7 +339,18 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
             </div>
 
             <div className="space-y-4 p-4 sm:p-6">
-              <AlertBanner type="error">{error}</AlertBanner>
+              <AlertBanner type="error">
+                {error}
+                {microphonePermissionDenied && (
+                  <button
+                    type="button"
+                    onClick={() => window.BvlNative?.openAppSettings()}
+                    className="ml-2 font-semibold underline"
+                  >
+                    Open app settings
+                  </button>
+                )}
+              </AlertBanner>
 
               {/* Transcript / Type Instead Box */}
               <form

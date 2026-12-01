@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { scanApi, suppliersApi } from "../api/client";
 import { formatINR } from "../utils/format";
 import AlertBanner from "./AlertBanner";
@@ -14,6 +16,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [photoCollapsed, setPhotoCollapsed] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [cameraPermissionDenied, setCameraPermissionDenied] = useState(false);
 
   const [docType, setDocType] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -47,11 +50,10 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
     };
   }, [previewUrl]);
 
-  async function handleFileSelected(e) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+  async function handleImageFile(file) {
     if (!file) return;
 
+    setCameraPermissionDenied(false);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
     setPhotoCollapsed(false);
@@ -76,10 +78,88 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
     }
   }
 
+  async function handleFileSelected(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    await handleImageFile(file);
+  }
+
+  async function compressImage(blob) {
+    const image = await createImageBitmap(blob);
+    const maxDimension = 2000;
+    const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+
+    const compressed = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) => result ? resolve(result) : reject(new Error("Could not compress bill photo.")),
+        "image/jpeg",
+        0.82
+      );
+    });
+    return new File([compressed], "bill.jpg", { type: "image/jpeg" });
+  }
+
+  async function selectNativePhoto(source = CameraSource.Prompt) {
+    setCameraPermissionDenied(false);
+    try {
+      const photo = await Camera.getPhoto({
+        quality: 90,
+        allowEditing: false,
+        correctOrientation: true,
+        resultType: CameraResultType.Uri,
+        source,
+      });
+      if (!photo.webPath) throw new Error("Could not load the selected bill photo.");
+      const response = await fetch(photo.webPath);
+      if (!response.ok) throw new Error("Could not load the selected bill photo.");
+      await handleImageFile(await compressImage(await response.blob()));
+    } catch (err) {
+      if (/cancelled/i.test(err.message || "")) return;
+      const denied = /permission|denied/i.test(err.message || "");
+      setCameraPermissionDenied(Capacitor.isNativePlatform() && denied);
+      setError(denied && Capacitor.isNativePlatform()
+        ? "Allow camera in Settings to scan bills"
+        : err.message || "Could not scan bill photo. Please try again.");
+      setModalOpen(true);
+    }
+  }
+
+  function chooseCamera() {
+    if (Capacitor.isNativePlatform()) {
+      selectNativePhoto(CameraSource.Camera);
+    } else {
+      cameraInputRef.current?.click();
+    }
+  }
+
+  function chooseGallery() {
+    if (Capacitor.isNativePlatform()) {
+      selectNativePhoto(CameraSource.Photos);
+    } else {
+      galleryInputRef.current?.click();
+    }
+  }
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const closeOnBack = () => {
+      if (zoomed) setZoomed(false);
+      else handleDiscard();
+    };
+    window.addEventListener("ledger:back-button", closeOnBack);
+    return () => window.removeEventListener("ledger:back-button", closeOnBack);
+  }, [modalOpen, previewUrl, zoomed]);
+
   function handleDiscard() {
     setModalOpen(false);
     setLoading(false);
     setError(null);
+    setCameraPermissionDenied(false);
     setDraft(null);
     setDocType(null);
     setZoomed(false);
@@ -134,7 +214,9 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
       {/* Floating Scan Bill Camera Button (next to floating mic on all pages) */}
       <button
         type="button"
-        onClick={() => cameraInputRef.current?.click()}
+        onClick={() => Capacitor.isNativePlatform()
+          ? selectNativePhoto(CameraSource.Prompt)
+          : cameraInputRef.current?.click()}
         aria-label="Scan bill photo"
         title="Scan bill photo"
         className="fixed right-20 bottom-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-emerald-700 active:scale-95 sm:right-24 sm:bottom-6"
@@ -151,7 +233,10 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
 
       {/* Scan Review Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+        <div
+          data-native-modal
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
+        >
           <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-t-2xl bg-slate-50 shadow-2xl sm:rounded-2xl">
             {/* Modal Header */}
             <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
@@ -164,7 +249,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={chooseCamera}
                   disabled={loading}
                   className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                 >
@@ -172,7 +257,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => galleryInputRef.current?.click()}
+                  onClick={chooseGallery}
                   disabled={loading}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                 >
@@ -189,7 +274,18 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
             </div>
 
             <div className="space-y-4 p-4 sm:p-6">
-              <AlertBanner type="error">{error}</AlertBanner>
+              <AlertBanner type="error">
+                {error}
+                {cameraPermissionDenied && (
+                  <button
+                    type="button"
+                    onClick={() => window.BvlNative?.openAppSettings()}
+                    className="ml-2 font-semibold underline"
+                  >
+                    Open app settings
+                  </button>
+                )}
+              </AlertBanner>
 
               {/* Empty state when opened from sidebar without a photo yet */}
               {!previewUrl && !loading && (
@@ -200,14 +296,14 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
                   <div className="flex flex-wrap justify-center gap-3">
                     <button
                       type="button"
-                      onClick={() => cameraInputRef.current?.click()}
+                      onClick={chooseCamera}
                       className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                     >
                       📷 Take Photo
                     </button>
                     <button
                       type="button"
-                      onClick={() => galleryInputRef.current?.click()}
+                      onClick={chooseGallery}
                       className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                     >
                       🖼 Choose from Gallery
@@ -274,14 +370,14 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
                         <div className="flex flex-wrap gap-2 pt-1">
                           <button
                             type="button"
-                            onClick={() => cameraInputRef.current?.click()}
+                            onClick={chooseCamera}
                             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                           >
                             📷 Retake Photo
                           </button>
                           <button
                             type="button"
-                            onClick={() => galleryInputRef.current?.click()}
+                            onClick={chooseGallery}
                             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                           >
                             🖼 Choose Another
