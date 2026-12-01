@@ -23,3 +23,18 @@ export function formatINR(value) {
     maximumFractionDigits: 2,
   }).format(num);
 }
+
+export function formatMoney(value) {
+  const amount = Number(value || 0);
+  const absoluteAmount = Math.abs(amount);
+  const sign = amount < 0 ? "-" : "";
+
+  if (absoluteAmount >= 10_000_000) {
+    return `${sign}₹${(absoluteAmount / 10_000_000).toFixed(1)}Cr`;
+  }
+  if (absoluteAmount >= 100_000) {
+    return `${sign}₹${(absoluteAmount / 100_000).toFixed(1)}L`;
+  }
+
+  return `${sign}₹${Math.round(absoluteAmount).toLocaleString("en-IN")}`;
+}

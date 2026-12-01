@@ -45,9 +45,22 @@
 ## Phase 9: Android app (Capacitor)
 - [x] 1. Capacitor setup + Android project
 - [x] 2. Native permissions: mic + camera (bill scan)
-- [ ] 3. App icon, splash screen, app name
-- [ ] 4. Build + test on my phone
+- [x] 3. App icon, splash screen, app name
+- [x] 4. Build + test on my phone
 - [ ] 5. Signed release APK + GitHub Release
 
-## Phase 10: WhatsApp voice input
+## Phase 10: Mobile UI redesign
+- [x] 1. App shell + Home
+- [ ] 2. Voice review
+- [ ] 3. Scan flow
+- [ ] 4. Purchase form
+- [ ] 5. Sales form
+- [ ] 6. Expense form
+- [ ] 7. Entries
+- [ ] 8. Suppliers
+- [ ] 9. Forecast & Insights screens
+- [ ] 10. Login/Register
+- [ ] 11. More page
+
+## Phase 11: WhatsApp voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

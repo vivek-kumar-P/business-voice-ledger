@@ -133,7 +133,7 @@ export default function Suppliers() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="hidden md:block">
           <h2 className="text-2xl font-bold text-slate-900">Suppliers</h2>
           <p className="text-sm text-slate-600">
             Manage garment &amp; fabric suppliers and opening balances.

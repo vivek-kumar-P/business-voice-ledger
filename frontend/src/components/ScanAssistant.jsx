@@ -219,7 +219,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
           : cameraInputRef.current?.click()}
         aria-label="Scan bill photo"
         title="Scan bill photo"
-        className="fixed right-20 bottom-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-emerald-700 active:scale-95 sm:right-24 sm:bottom-6"
+        className="fixed right-20 bottom-4 z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-emerald-700 active:scale-95 sm:right-24 sm:bottom-6 md:flex"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"

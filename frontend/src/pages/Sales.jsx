@@ -41,7 +41,7 @@ export default function Sales() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="hidden md:block">
         <h2 className="text-2xl font-bold text-slate-900">Sales</h2>
         <p className="text-sm text-slate-600">
           Log daily or weekly sales totals, payment split, and credit.

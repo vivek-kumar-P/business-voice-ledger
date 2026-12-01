@@ -170,7 +170,7 @@ export default function Entries() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="hidden md:block">
         <h2 className="text-2xl font-bold text-slate-900">Entries</h2>
         <p className="text-sm text-slate-600">
           All purchases, sales, and expenses in one place. Filter, edit, or delete.

@@ -45,7 +45,10 @@ async function request(path, options = {}) {
   let res;
   try {
     res = await fetch(`${API_BASE}${path}`, { ...options, headers });
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("The request timed out. Please try again.");
+    }
     throw new Error(`Could not reach the backend API at ${API_BASE}.`);
   }
 
@@ -121,15 +124,15 @@ function buildDashboardQuery(params = {}) {
 
 export const dashboardApi = {
   summary:          (params) => request(`/dashboard/summary${buildDashboardQuery(params)}`),
-  compare:          (params) => request(`/dashboard/compare${buildDashboardQuery(params)}`),
+  compare:          (params, options = {}) => request(`/dashboard/compare${buildDashboardQuery(params)}`, { signal: options.signal }),
   salesTrend:       (params) => request(`/dashboard/sales-trend${buildDashboardQuery(params)}`),
   topSuppliers:     (params) => request(`/dashboard/top-suppliers${buildDashboardQuery(params)}`),
   topItems:         (params) => request(`/dashboard/top-items${buildDashboardQuery(params)}`),
-  supplierDues:     (params) => request(`/dashboard/supplier-dues${buildDashboardQuery(params)}`),
+  supplierDues:     (params, options = {}) => request(`/dashboard/supplier-dues${buildDashboardQuery(params)}`, { signal: options.signal }),
   expenseBreakdown: (params) => request(`/dashboard/expense-breakdown${buildDashboardQuery(params)}`),
   itemNames:        ()       => request("/dashboard/item-names"),
   itemPriceHistory: (item)   => request(`/dashboard/item-price-history${buildDashboardQuery({ item_name: item })}`),
-  insights:         (params) => request(`/dashboard/insights${buildDashboardQuery(params)}`),
+  insights:         (params, options = {}) => request(`/dashboard/insights${buildDashboardQuery(params)}`, { signal: options.signal }),
 };
 
 // --- Voice ---

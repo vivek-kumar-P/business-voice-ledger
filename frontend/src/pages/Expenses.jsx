@@ -46,7 +46,7 @@ export default function Expenses() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="hidden md:block">
         <h2 className="text-2xl font-bold text-slate-900">Expenses</h2>
         <p className="text-sm text-slate-600">
           Record shop rent, salaries, electricity, transport, and daily expenses.

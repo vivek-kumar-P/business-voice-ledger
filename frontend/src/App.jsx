@@ -9,7 +9,10 @@ import { useAuth } from "./context/AuthContext";
 import Dashboard from "./pages/Dashboard";
 import Entries from "./pages/Entries";
 import Expenses from "./pages/Expenses";
+import Forecast from "./pages/Forecast";
+import Insights from "./pages/Insights";
 import Login from "./pages/Login";
+import More from "./pages/More";
 import Purchases from "./pages/Purchases";
 import Register from "./pages/Register";
 import Sales from "./pages/Sales";
@@ -60,6 +63,9 @@ function AppRoutes() {
         <Route path="expenses"   element={<Expenses />} />
         <Route path="suppliers"  element={<Suppliers />} />
         <Route path="entries"    element={<Entries />} />
+        <Route path="more"       element={<More />} />
+        <Route path="insights"   element={<Insights />} />
+        <Route path="forecast"   element={<Forecast />} />
       </Route>
 
       {/* Catch-all */}

@@ -14,8 +14,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useOutletContext } from "react-router-dom";
 import { dashboardApi, suppliersApi } from "../api/client";
 import ForecastWidget from "../components/ForecastWidget";
+import MobileHome from "../components/MobileHome";
 import { formatINR, formatLocalDate } from "../utils/format";
 
 // ─── Colour palette ───────────────────────────────────────────────────────────
@@ -38,6 +40,11 @@ function periodRange(period) {
   const m = today.getMonth();
   const d = today.getDate();
 
+  if (period === "7days" || period === "30days") {
+    const start = new Date(today);
+    start.setDate(d - (period === "7days" ? 6 : 29));
+    return { from: isoDate(start), to: todayStr() };
+  }
   if (period === "week") {
     const dow = today.getDay(); // 0=Sun
     const monday = new Date(today);
@@ -331,7 +338,7 @@ function SalesTrendWidget({ params }) {
 
 // ─── Widget: Payment Split Donut ──────────────────────────────────────────────
 
-function PaymentSplitWidget({ summary, loading }) {
+export function PaymentSplitWidget({ summary, loading }) {
   const data = useMemo(() => {
     if (!summary) return [];
     return [
@@ -366,7 +373,7 @@ function PaymentSplitWidget({ summary, loading }) {
 
 // ─── Widget: Top Suppliers Bar ────────────────────────────────────────────────
 
-function TopSuppliersWidget({ params }) {
+export function TopSuppliersWidget({ params }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -410,7 +417,7 @@ function TopSuppliersWidget({ params }) {
 
 // ─── Widget: Top Categories Bar ───────────────────────────────────────────────
 
-function TopCategoriesWidget({ params }) {
+export function TopCategoriesWidget({ params }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -454,7 +461,7 @@ function TopCategoriesWidget({ params }) {
 
 // ─── Widget: Expense Breakdown Donut ─────────────────────────────────────────
 
-function ExpenseBreakdownWidget({ params }) {
+export function ExpenseBreakdownWidget({ params }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -500,7 +507,7 @@ function ExpenseBreakdownWidget({ params }) {
 
 // ─── Widget: Supplier Dues Table ──────────────────────────────────────────────
 
-function SupplierDuesWidget({ supplierId, category }) {
+export function SupplierDuesWidget({ supplierId, category }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -548,7 +555,7 @@ function SupplierDuesWidget({ supplierId, category }) {
 
 // ─── Widget: Item Price History ───────────────────────────────────────────────
 
-function ItemPriceHistoryWidget() {
+export function ItemPriceHistoryWidget() {
   const [itemNames, setItemNames] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
@@ -662,7 +669,11 @@ function ItemPriceHistoryWidget() {
 // ─── Main Dashboard Page ──────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const [period, setPeriod] = useState("month");
+  const { openSpeak, openScan, openCreate } = useOutletContext();
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  const [period, setPeriod] = useState(() =>
+    window.matchMedia("(max-width: 767px)").matches ? "30days" : "month"
+  );
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState(todayStr());
 
@@ -671,7 +682,20 @@ export default function Dashboard() {
   const [category, setCategory] = useState("");
 
   const [compareData, setCompareData] = useState(null);
+  const [compareError, setCompareError] = useState("");
+  const [compareRetry, setCompareRetry] = useState(0);
   const [sumLoading, setSumLoading] = useState(true);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 767px)");
+    const updateViewport = (event) => {
+      setIsMobile(event.matches);
+      if (event.matches) setPeriod((current) => current === "week" ? "7days" : current);
+      else setPeriod((current) => ["7days", "30days"].includes(current) ? "month" : current);
+    };
+    mediaQuery.addEventListener("change", updateViewport);
+    return () => mediaQuery.removeEventListener("change", updateViewport);
+  }, []);
 
   // Load suppliers for the filter dropdown once
   useEffect(() => {
@@ -700,14 +724,33 @@ export default function Dashboard() {
   // Fetch current + previous period summary & % changes
   const fetchCompare = useCallback(() => {
     if (period === "custom" && (!customFrom || !customTo)) return;
+    const controller = new AbortController();
+    let active = true;
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
     setSumLoading(true);
-    dashboardApi.compare(params)
-      .then(setCompareData)
-      .catch(() => setCompareData(null))
-      .finally(() => setSumLoading(false));
-  }, [period, customFrom, customTo, params]);
+    setCompareError("");
+    dashboardApi.compare(params, { signal: controller.signal })
+      .then((data) => {
+        if (active) setCompareData(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setCompareData(null);
+          setCompareError(err.message || "Could not load profit summary.");
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (active) setSumLoading(false);
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [period, customFrom, customTo, params, compareRetry]);
 
-  useEffect(() => { fetchCompare(); }, [fetchCompare]);
+  useEffect(() => fetchCompare(), [fetchCompare]);
 
   const summary = compareData?.current || null;
   const changes = compareData?.changes || {};
@@ -715,6 +758,34 @@ export default function Dashboard() {
   const profitColor = summary
     ? summary.net_profit >= 0 ? "text-emerald-600" : "text-red-600"
     : "text-slate-900";
+
+  if (isMobile) {
+    return (
+      <MobileHome
+        params={params}
+        summary={summary}
+        previousSummary={compareData?.previous}
+        changes={changes}
+        loading={sumLoading}
+        summaryError={compareError}
+        retrySummary={() => setCompareRetry((count) => count + 1)}
+        period={period}
+        setPeriod={setPeriod}
+        customFrom={customFrom}
+        setCustomFrom={setCustomFrom}
+        customTo={customTo}
+        setCustomTo={setCustomTo}
+        suppliers={suppliers}
+        supplierId={supplierId}
+        setSupplierId={setSupplierId}
+        category={category}
+        setCategory={setCategory}
+        openSpeak={openSpeak}
+        openScan={openScan}
+        openCreate={openCreate}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

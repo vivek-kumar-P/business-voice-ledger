@@ -397,30 +397,47 @@ def get_supplier_dues(
 
     suppliers = sq.all()
 
-    result = []
-    for sup in suppliers:
-        purch_rows = (
-            db.query(
-                Purchase.id,
-                Purchase.payment_status,
-                Purchase.amount_paid,
-                Purchase.transport_charge,
-            )
-            .filter(Purchase.supplier_id == sup.id, Purchase.user_id == user_id)
-            .all()
+    supplier_ids = [sup.id for sup in suppliers]
+    totals_by_supplier = {
+        sup.id: {"total_billed": 0.0, "total_paid": 0.0}
+        for sup in suppliers
+    }
+
+    purchase_rows = (
+        db.query(Purchase.supplier_id, Purchase.amount_paid, Purchase.transport_charge)
+        .filter(Purchase.user_id == user_id, Purchase.supplier_id.in_(supplier_ids))
+        .all()
+    )
+    for row in purchase_rows:
+        totals = totals_by_supplier[row.supplier_id]
+        totals["total_billed"] += float(row.transport_charge or 0)
+        totals["total_paid"] += float(row.amount_paid or 0)
+
+    item_rows = (
+        db.query(
+            Purchase.supplier_id,
+            PurchaseItem.quantity,
+            PurchaseItem.price_per_unit,
+            PurchaseItem.discount,
+            PurchaseItem.gst_percent,
+        )
+        .join(Purchase, PurchaseItem.purchase_id == Purchase.id)
+        .filter(Purchase.user_id == user_id, Purchase.supplier_id.in_(supplier_ids))
+        .all()
+    )
+    for row in item_rows:
+        totals_by_supplier[row.supplier_id]["total_billed"] += compute_line_total(
+            row.quantity,
+            row.price_per_unit,
+            row.discount or 0,
+            row.gst_percent or 0,
         )
 
-        total_billed = 0.0
-        total_paid = 0.0
-        for prow in purch_rows:
-            items = db.query(PurchaseItem).filter(PurchaseItem.purchase_id == prow.id).all()
-            bill_t = sum(
-                compute_line_total(it.quantity, it.price_per_unit, it.discount or 0, it.gst_percent or 0)
-                for it in items
-            ) + float(prow.transport_charge or 0)
-            total_billed += bill_t
-            total_paid += float(prow.amount_paid or 0)
-
+    result = []
+    for sup in suppliers:
+        totals = totals_by_supplier[sup.id]
+        total_billed = totals["total_billed"]
+        total_paid = totals["total_paid"]
         opening = float(sup.opening_balance or 0)
         due = round(opening + total_billed - total_paid, 2)
 

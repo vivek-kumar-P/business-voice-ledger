@@ -299,7 +299,7 @@ export default function VoiceAssistant({ openTrigger, onSuccessBanner }) {
             onClick={startRecording}
             aria-label="Record voice entry"
             title="Tap to record voice entry"
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-indigo-700 active:scale-95"
+            className="hidden h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-indigo-700 active:scale-95 md:flex"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"

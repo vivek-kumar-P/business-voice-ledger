@@ -51,7 +51,7 @@ export default function Purchases() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="hidden md:block">
         <h2 className="text-2xl font-bold text-slate-900">Purchases</h2>
         <p className="text-sm text-slate-600">
           Log supplier bills with item-wise quantities, discounts, and GST.
