@@ -48,7 +48,7 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 - **Capacitor Android App:** Wraps the React frontend with native microphone (`@capacitor/app`, `@capacitor/keyboard`) and rear camera (`@capacitor/camera`) support.
 - **Mobile-First UI:** Bottom tab bar with `[+]` quick actions (`Speak`, `Scan bill`, `Purchase`, `Sale`, `Expense`), full-screen keyboard-aware form sheets, pull-to-refresh, and Indian compact currency formatting (`₹7.9L`).
 - **Performance & Caching:** TanStack Query caching across screens, plus route-level `React.lazy` splitting and Vite `manualChunks` (reducing the main JS bundle from ~1 MB to 35 KB).
-- **Download:** [Download Android APK](#)
+- **Download:** [Download Android APK](https://github.com/vivek-kumar-P/business-voice-ledger/releases/download/v1.0.0/app-release.apk)
 
 ---
 
