@@ -56,11 +56,11 @@
 - [x] 4. Purchase form
 - [x] 5. Sales form
 - [x] 6. Expense form
-- [ ] 7. Entries
-- [ ] 8. Suppliers
-- [ ] 9. Forecast & Insights screens
-- [ ] 10. Login/Register
-- [ ] 11. More page
+- [ ] 7. Entries (built, pending phone test)
+- [ ] 8. Suppliers (built, pending phone test)
+- [ ] 9. Forecast & Insights screens (built, pending phone test)
+- [ ] 10. Login/Register (built, pending phone test)
+- [ ] 11. More page (built, pending phone test)
 
 ## Phase 11: WhatsApp voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)

@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import { BookOpen, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+
+const LAST_EMAIL_KEY = "bvl_last_email";
 
 export default function Login() {
   const { login, isAuthenticated, sessionMsg, clearSessionMsg } = useAuth();
   const navigate = useNavigate();
 
-  const [email,    setEmail]    = useState("");
+  const [email, setEmail] = useState(() => localStorage.getItem(LAST_EMAIL_KEY) || "");
   const [password, setPassword] = useState("");
-  const [error,    setError]    = useState("");
-  const [loading,  setLoading]  = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
   const wakeTimerRef = useRef(null);
 
-  // Already logged-in → go to dashboard
   useEffect(() => {
     if (isAuthenticated) navigate("/dashboard", { replace: true });
   }, [isAuthenticated, navigate]);
@@ -44,8 +47,8 @@ export default function Login() {
     e.preventDefault();
     setError("");
 
-    // Frontend validation
-    if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -54,10 +57,11 @@ export default function Login() {
       return;
     }
 
+    localStorage.setItem(LAST_EMAIL_KEY, cleanEmail);
     setLoading(true);
     startWakeTimer();
     try {
-      await login(email.trim().toLowerCase(), password);
+      await login(cleanEmail, password);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err.message);
@@ -83,24 +87,31 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
+    <div
+      className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8"
+      style={{
+        paddingTop: "calc(env(safe-area-inset-top, 0px) + 24px)",
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+      }}
+    >
       <div className="w-full max-w-sm">
         {/* Brand */}
-        <div className="mb-8 text-center">
-          <div className="mb-3 text-4xl">📒</div>
-          <h1 className="text-2xl font-bold text-slate-900">Business Voice Ledger</h1>
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xs">
+            <BookOpen aria-hidden="true" size={24} />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900 md:text-2xl">Business Voice Ledger</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to your shop account</p>
         </div>
 
         {/* Session expired banner */}
         {sessionMsg && (
-          <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            <span className="mt-0.5 shrink-0">⚠️</span>
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <span className="flex-1">{sessionMsg}</span>
             <button
               type="button"
               onClick={clearSessionMsg}
-              className="shrink-0 text-amber-600 hover:text-amber-800"
+              className="flex h-11 w-11 -my-2 -mr-2 shrink-0 items-center justify-center text-amber-700"
               aria-label="Dismiss"
             >
               ✕
@@ -109,82 +120,87 @@ export default function Login() {
         )}
 
         {/* Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white px-8 py-8 shadow-sm">
-          <form onSubmit={handleSubmit} noValidate className="space-y-5">
-            {/* Error */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs md:p-8">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                 {error}
-              </div>
-            )}
-
-            {/* Render free-tier cold start notice */}
-            {wakingUp && !error && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                Waking up the server, this can take up to a minute…
               </div>
             )}
 
             {/* Email */}
             <div>
-              <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700">
+              <label htmlFor="email" className="mb-1 block text-xs font-medium text-slate-700 md:text-sm">
                 Email address
               </label>
               <input
                 id="email"
                 type="email"
+                inputMode="email"
                 autoComplete="email"
+                enterKeyHint="next"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
+                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
                 disabled={loading}
               />
             </div>
 
             {/* Password */}
             <div>
-              <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">
+              <label htmlFor="password" className="mb-1 block text-xs font-medium text-slate-700 md:text-sm">
                 Password
               </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
-                disabled={loading}
-              />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 pl-3 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-slate-500"
+                >
+                  {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+                </button>
+              </div>
             </div>
 
             {/* Sign in button */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 transition-colors"
+              className="min-h-11 w-full rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 transition-colors"
             >
               {loading ? "Signing in…" : "Sign in"}
             </button>
 
-            {/* Divider */}
-            <div className="relative flex items-center gap-3">
-              <div className="flex-1 border-t border-slate-200" />
-              <span className="text-xs text-slate-400">or</span>
-              <div className="flex-1 border-t border-slate-200" />
-            </div>
+            {/* Render cold-start progress under button */}
+            {wakingUp && !error && (
+              <p role="status" className="text-center text-xs text-slate-500">
+                Waking up the server… up to a minute
+              </p>
+            )}
 
             {/* Demo button */}
             <button
               type="button"
               onClick={handleDemo}
               disabled={loading}
-              className="w-full rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 transition-colors"
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 transition-colors"
             >
-              🎯 Try demo account
+              Try demo account
             </button>
           </form>
         </div>
@@ -192,7 +208,7 @@ export default function Login() {
         {/* Footer link */}
         <p className="mt-6 text-center text-sm text-slate-500">
           Don&apos;t have an account?{" "}
-          <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-800">
+          <Link to="/register" className="inline-flex min-h-11 items-center font-semibold text-indigo-600 hover:text-indigo-800">
             Create one
           </Link>
         </p>

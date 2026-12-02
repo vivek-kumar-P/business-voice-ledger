@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { dashboardApi } from "../api/client";
+import MobileInsights from "../components/MobileInsights";
 import { queryKeys } from "../queryKeys";
 import { formatLocalDate } from "../utils/format";
 import {
@@ -33,18 +34,21 @@ export default function Insights() {
   return (
     <div className="space-y-3">
       <h1 className="hidden text-2xl font-bold text-slate-900 md:block">Insights</h1>
-      {error ? (
-        <button type="button" onClick={() => summaryQuery.refetch()} role="alert" className="min-h-11 rounded-xl border border-red-200 bg-red-50 p-4 text-left text-sm text-red-700">
-          Couldn’t load insights · Retry ({error})
-        </button>
-      ) : (
-        <PaymentSplitWidget summary={summary} loading={loading} />
-      )}
-      <TopSuppliersWidget params={params} />
-      <TopCategoriesWidget params={params} />
-      <ExpenseBreakdownWidget params={params} />
-      <SupplierDuesWidget />
-      <ItemPriceHistoryWidget />
+      <MobileInsights />
+      <div className="hidden space-y-3 md:block">
+        {error ? (
+          <button type="button" onClick={() => summaryQuery.refetch()} role="alert" className="min-h-11 rounded-xl border border-red-200 bg-red-50 p-4 text-left text-sm text-red-700">
+            Couldn’t load insights · Retry ({error})
+          </button>
+        ) : (
+          <PaymentSplitWidget summary={summary} loading={loading} />
+        )}
+        <TopSuppliersWidget params={params} />
+        <TopCategoriesWidget params={params} />
+        <ExpenseBreakdownWidget params={params} />
+        <SupplierDuesWidget />
+        <ItemPriceHistoryWidget />
+      </div>
     </div>
   );
 }

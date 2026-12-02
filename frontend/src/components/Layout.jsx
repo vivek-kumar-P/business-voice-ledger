@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
@@ -6,8 +6,9 @@ import { ArrowUp, Camera, Mic, Package, Plus, Wallet } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AlertBanner from "./AlertBanner";
-import ScanAssistant from "./ScanAssistant";
-import VoiceAssistant from "./VoiceAssistant";
+
+const ScanAssistant = lazy(() => import("./ScanAssistant"));
+const VoiceAssistant = lazy(() => import("./VoiceAssistant"));
 
 const NAV_ITEMS = [
   { to: "/dashboard",  label: "📊 Dashboard" },
@@ -351,15 +352,23 @@ export default function Layout() {
         </div>
       )}
 
-      <ScanAssistant
-        openTrigger={scanTrigger}
-        onSuccessBanner={(msg) => setVoiceSuccess(msg)}
-      />
+      {scanTrigger > 0 && (
+        <Suspense fallback={null}>
+          <ScanAssistant
+            openTrigger={scanTrigger}
+            onSuccessBanner={(msg) => setVoiceSuccess(msg)}
+          />
+        </Suspense>
+      )}
 
-      <VoiceAssistant
-        openTrigger={voiceTrigger}
-        onSuccessBanner={(msg) => setVoiceSuccess(msg)}
-      />
+      {voiceTrigger > 0 && (
+        <Suspense fallback={null}>
+          <VoiceAssistant
+            openTrigger={voiceTrigger}
+            onSuccessBanner={(msg) => setVoiceSuccess(msg)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
