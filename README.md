@@ -30,8 +30,8 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 ## Screenshots
 
 | Dashboard | Voice Entry |
-|---|---|
-| ![Dashboard](docs/screenshots/mobile-dashboard.png) | ![Voice Entry](docs/screenshots/mobile-voice.png) |
+|---|---|---|
+| ![Dashboard](docs/screenshots/mobile-dashboard.png) | ![Voice Entry](docs/screenshots/mobile-voice.png) |![Mobile Scan](docs/screenshots/mobile-scan.png) |
 
 | Purchases | ML Forecast | Login |
 |---|---|---|
