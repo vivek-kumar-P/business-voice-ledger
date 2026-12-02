@@ -209,3 +209,19 @@ Update ONLY when a full phase is successfully completed and tested. Never after 
   - Backend health: `https://business-voice-ledger-api.onrender.com/health` -> `{"status":"ok"}`
   - Demo login: `demo@ledger.app / demo1234`
   - Local tests: `pytest -q` (22 passed) and `npm run build` (passed)
+
+## Phase 10 — Mobile UI Redesign & Performance Pass
+- **What was built:**
+  - Mobile-first UI (< 768 px, desktop unchanged): bottom tab bar with [+] quick actions, pull-to-refresh, Home KPI & trend view, full-screen Voice/Scan review and Purchase/Sales/Expense form sheets with sticky keyboard-aware footers and discard/delete confirm sheets.
+  - Mobile Entries (search, type chips with session memory, date/supplier filter bottom sheet, grouped date headers, totals strip, 30-row infinite load) and Mobile Suppliers (search, sort chips, amount owed vs Settled, full-screen detail with Call/WhatsApp/Edit and last 10 purchases via `GET /purchases?supplier_id=&limit=`).
+  - Mobile Forecast (hero card, 30-day actuals + forecast chart, collapsible accuracy card, Retrain) and Mobile Insights (period chips, filter sheet, 5 stacked ~180 px chart cards).
+  - Updated Login/Register (44 px inputs, password eye toggle, remembered email, wake-up progress) and More (profile card, grouped links, About version from `package.json`, logout confirm sheet).
+  - Performance pass: `React.lazy` + `Suspense` routes, lazy `VoiceAssistant`/`ScanAssistant`, Vite `manualChunks` (`index` 999.75 kB -> 35.55 kB).
+- **Files added/changed:**
+  - `backend/app/routers/purchases.py`, `backend/tests/test_validation.py` — `supplier_id` & `limit` filter + test
+  - `frontend/src/components/MobileHome.jsx`, `MobileEntryReview.jsx`, `MobileLedgerFormSheet.jsx`, `MobileLedgerList.jsx`, `MobileEntries.jsx`, `MobileSuppliers.jsx`, `MobileForecast.jsx`, `MobileInsights.jsx`
+  - `frontend/src/pages/Entries.jsx`, `Suppliers.jsx`, `Forecast.jsx`, `Insights.jsx`, `Login.jsx`, `Register.jsx`, `More.jsx`, `Purchases.jsx`, `Sales.jsx`, `Expenses.jsx`
+  - `frontend/src/App.jsx`, `frontend/src/components/Layout.jsx`, `frontend/vite.config.js`, `frontend/src/api/client.js`, `frontend/src/queryKeys.js`
+- **How to run/test:**
+  - Backend tests: `pytest -q` (23 passed)
+  - Android build & sync: `npm run android:sync` (passed; tested on phone)

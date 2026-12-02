@@ -37,6 +37,19 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 |---|---|---|
 | ![Purchases](docs/screenshots/purchases.png) | ![Forecast](docs/screenshots/forecast.png) | ![Login](docs/screenshots/login.png) |
 
+| Mobile Home | Mobile Voice | Mobile Scan | Mobile Entries |
+|---|---|---|---|
+| ![Mobile Home](docs/screenshots/mobile-home.png) | ![Mobile Voice](docs/screenshots/mobile-voice.png) | ![Mobile Scan](docs/screenshots/mobile-scan.png) | ![Mobile Entries](docs/screenshots/mobile-entries.png) |
+
+---
+
+## Mobile App
+
+- **Capacitor Android App:** Wraps the React frontend with native microphone (`@capacitor/app`, `@capacitor/keyboard`) and rear camera (`@capacitor/camera`) support.
+- **Mobile-First UI:** Bottom tab bar with `[+]` quick actions (`Speak`, `Scan bill`, `Purchase`, `Sale`, `Expense`), full-screen keyboard-aware form sheets, pull-to-refresh, and Indian compact currency formatting (`₹7.9L`).
+- **Performance & Caching:** TanStack Query caching across screens, plus route-level `React.lazy` splitting and Vite `manualChunks` (reducing the main JS bundle from ~1 MB to 35 KB).
+- **Download:** [Download Android APK](#)
+
 ---
 
 ## Demo Video
@@ -111,7 +124,8 @@ flowchart LR
 |---|---|
 | **Backend** | Python 3.12, FastAPI, SQLAlchemy, Pydantic, bcrypt, PyJWT |
 | **Database** | SQLite (dev), PostgreSQL (production target) |
-| **Frontend** | React 18, Vite 6, Tailwind CSS v4, React Router v6, Recharts |
+| **Frontend** | React 18, Vite 6, Tailwind CSS v4, React Router v6, TanStack Query, Recharts (code-split) |
+| **Mobile** | Capacitor 7 (Android), native mic & camera |
 | **Voice AI** | Groq Whisper (`whisper-large-v3-turbo`), DeepSeek (`deepseek-chat`) |
 | **Bill Scanning** | Gemini Flash (`gemini-3.7-flash`, `google-genai`), Pillow (resize + EXIF) |
 | **ML Forecast** | pandas, Prophet |
@@ -186,16 +200,19 @@ business-voice-ledger/
 │   │   ├── routers/             # auth, suppliers, purchases, sales, expenses, dashboard, voice, forecast, scan
 │   │   └── services/            # auth, calculations, dashboard, voice, forecast, scan
 │   ├── scripts/seed_data.py     # 24-month seasonal seed + demo user
-│   ├── tests/                   # pytest suite (22 tests, in-memory SQLite)
+│   ├── tests/                   # pytest suite (23 tests, in-memory SQLite)
 │   ├── .env.example
 │   ├── requirements.txt
 │   └── requirements-dev.txt
 ├── frontend/
+│   ├── android/                 # Capacitor Android project
 │   └── src/
 │       ├── api/client.js        # Fetch wrapper with Bearer JWT & 401 handler
 │       ├── context/AuthContext.jsx
-│       ├── components/          # Layout, ProtectedRoute, VoiceAssistant, ScanAssistant, ForecastWidget, forms/modals
-│       └── pages/               # Login, Register, Dashboard, Purchases, Sales, Expenses, Suppliers, Entries
+│       ├── queryClient.js       # TanStack Query client
+│       ├── queryKeys.js         # Query key factory
+│       ├── components/          # Layout, VoiceAssistant, ScanAssistant, ForecastWidget, Mobile* & forms
+│       └── pages/               # Login, Register, Dashboard, Entries, Suppliers, Purchases, Sales, Expenses, Insights, Forecast, More
 ├── docs/screenshots/
 ├── CHECKLIST.md
 ├── PROGRESS.md
@@ -208,8 +225,9 @@ business-voice-ledger/
 
 - **Phase 7 — Bill Scanning:** ✅ Done — Gemini Flash vision, same review flow as voice, context-based purchase/sales detection, 60 s timeout + fallback model.
 - **Phase 8 — Deployment:** ✅ Done — Neon PostgreSQL + Alembic, Render backend (`business-voice-ledger-api.onrender.com`), Vercel frontend, live-tested on laptop & phone.
-- **Phase 9 — Android App:** Capacitor build wrapping the React frontend.
-- **Phase 10 — WhatsApp Voice Input:** Send voice notes directly from WhatsApp to log entries (Twilio or Cloud API).
+- **Phase 9 — Android App:** ✅ Done — Capacitor 7 Android build, native mic/camera permissions, app icon & splash screen, tested on phone.
+- **Phase 10 — Mobile UI & Performance:** ✅ Done — Mobile-first screens, full-screen form sheets, TanStack Query caching, route & vendor code splitting.
+- **Phase 11 — WhatsApp Voice Input:** Next — Send voice notes directly from WhatsApp to log entries (Twilio or Cloud API).
 
 ---
 

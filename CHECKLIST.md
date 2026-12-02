@@ -49,18 +49,18 @@
 - [x] 4. Build + test on my phone
 - [ ] 5. Signed release APK + GitHub Release
 
-## Phase 10: Mobile UI redesign
+## Phase 10: Mobile UI redesign ✅
 - [x] 1. App shell + Home
 - [x] 2. Voice review
 - [x] 3. Scan flow
 - [x] 4. Purchase form
 - [x] 5. Sales form
 - [x] 6. Expense form
-- [ ] 7. Entries (built, pending phone test)
-- [ ] 8. Suppliers (built, pending phone test)
-- [ ] 9. Forecast & Insights screens (built, pending phone test)
-- [ ] 10. Login/Register (built, pending phone test)
-- [ ] 11. More page (built, pending phone test)
+- [x] 7. Entries
+- [x] 8. Suppliers
+- [x] 9. Forecast & Insights screens
+- [x] 10. Login/Register
+- [x] 11. More page
 
 ## Phase 11: WhatsApp voice input
 - [ ] Twilio or WhatsApp voice-note input (optional, later)
