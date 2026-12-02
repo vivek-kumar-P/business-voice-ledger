@@ -5,6 +5,7 @@ import AlertBanner from "../components/AlertBanner";
 import EditExpenseModal from "../components/EditExpenseModal";
 import EditPurchaseModal from "../components/EditPurchaseModal";
 import EditSalesModal from "../components/EditSalesModal";
+import MobileEntries from "../components/MobileEntries";
 import { fetchLedgerEntries } from "../data/entries";
 import usePullToRefresh from "../hooks/usePullToRefresh";
 import { queryKeys } from "../queryKeys";
@@ -123,13 +124,22 @@ export default function Entries() {
         </p>
       </div>
 
-      <AlertBanner type="success">{message}</AlertBanner>
-      <AlertBanner type="error">{error || (entriesQuery.isError ? entriesQuery.error.message : null)}</AlertBanner>
-      {entriesQuery.isError && !entriesQuery.data && (
-        <button type="button" onClick={() => entriesQuery.refetch()} className="min-h-11 text-sm font-semibold text-indigo-700">
-          Retry loading entries
-        </button>
-      )}
+      <div className="hidden md:block">
+        <AlertBanner type="success">{message}</AlertBanner>
+        <AlertBanner type="error">{error || (entriesQuery.isError ? entriesQuery.error.message : null)}</AlertBanner>
+        {entriesQuery.isError && !entriesQuery.data && (
+          <button type="button" onClick={() => entriesQuery.refetch()} className="min-h-11 text-sm font-semibold text-indigo-700">
+            Retry loading entries
+          </button>
+        )}
+      </div>
+
+      <MobileEntries
+        allRows={allRows}
+        loading={loading}
+        error={entriesQuery.isError ? entriesQuery.error?.message : null}
+        onRetry={() => entriesQuery.refetch()}
+      />
 
       {/* Edit Modal */}
       {editRow && (
@@ -161,7 +171,7 @@ export default function Entries() {
       )}
 
       {/* Filters */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+      <section className="hidden rounded-xl border border-slate-200 bg-white p-4 shadow-xs md:block">
         <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
           {/* Type */}
           <div>
@@ -239,7 +249,7 @@ export default function Entries() {
       </section>
 
       {/* Table */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <section className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs md:block">
         {loading ? (
           <div className="p-6 text-sm text-slate-500">Loading entries...</div>
         ) : filtered.length === 0 ? (

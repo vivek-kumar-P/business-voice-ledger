@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { suppliersApi } from "../api/client";
+import MobileSuppliers from "../components/MobileSuppliers";
+import usePullToRefresh from "../hooks/usePullToRefresh";
 import { queryKeys } from "../queryKeys";
 
 const EMPTY_FORM = {
@@ -28,6 +30,7 @@ export default function Suppliers() {
   });
   const suppliers = suppliersQuery.data || [];
   const loading = suppliersQuery.isPending;
+  const pullToRefresh = usePullToRefresh([queryKeys.suppliers, queryKeys.dashboard.supplierDues({})]);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -119,9 +122,22 @@ export default function Suppliers() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="hidden md:block">
+    <div className="space-y-6" {...pullToRefresh.handlers}>
+      {(pullToRefresh.pullDistance > 0 || pullToRefresh.refreshing) && (
+        <p role="status" className="text-center text-xs font-medium text-indigo-700 md:hidden">
+          {pullToRefresh.refreshing || pullToRefresh.pullDistance >= 72 ? "Refreshing…" : "Pull to refresh"}
+        </p>
+      )}
+
+      <MobileSuppliers
+        suppliers={suppliers}
+        loading={loading}
+        error={suppliersQuery.isError ? suppliersQuery.error?.message : null}
+        onRetry={() => suppliersQuery.refetch()}
+      />
+
+      <div className="hidden md:flex md:items-center md:justify-between">
+        <div>
           <h2 className="text-2xl font-bold text-slate-900">Suppliers</h2>
           <p className="text-sm text-slate-600">
             Manage garment &amp; fabric suppliers and opening balances.
@@ -141,13 +157,13 @@ export default function Suppliers() {
       {message && (
         <div
           role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          className="hidden rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 md:block"
         >
           {message}
         </div>
       )}
       {suppliersQuery.isError && !suppliersQuery.data && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="hidden rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 md:block">
           Couldn’t load suppliers.{" "}
           <button type="button" onClick={() => suppliersQuery.refetch()} className="font-semibold underline">
             Retry
@@ -158,14 +174,14 @@ export default function Suppliers() {
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="hidden rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 md:block"
         >
           {error}
         </div>
       )}
 
       {showForm && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <section className="hidden rounded-xl border border-slate-200 bg-white p-5 shadow-xs md:block">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-lg font-semibold text-slate-900">
               {editingId !== null ? "Edit supplier" : "Add supplier"}
@@ -290,7 +306,7 @@ export default function Suppliers() {
         </section>
       )}
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <section className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs md:block">
         {loading ? (
           <div className="p-6 text-sm text-slate-500">Loading suppliers...</div>
         ) : suppliers.length === 0 ? (

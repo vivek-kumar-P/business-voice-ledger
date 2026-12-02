@@ -15,6 +15,7 @@ export const queryKeys = {
   entries: ["entries"],
   suppliers: ["suppliers"],
   purchases: ["purchases"],
+  purchasesBySupplier: (supplierId) => ["purchases", "supplier", supplierId],
   sales: ["sales"],
   expenses: ["expenses"],
   forecast: ["forecast", "next-month"],

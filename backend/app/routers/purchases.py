@@ -49,6 +49,8 @@ def _ensure_supplier_exists(db: Session, supplier_id: int, user_id: int) -> None
 def list_purchases(
     from_date: Optional[date] = Query(default=None, alias="from"),
     to_date: Optional[date] = Query(default=None, alias="to"),
+    supplier_id: Optional[int] = Query(default=None),
+    limit: Optional[int] = Query(default=None, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -60,8 +62,13 @@ def list_purchases(
         )
         .filter(models.Purchase.user_id == current_user.id)
     )
+    if supplier_id is not None:
+        query = query.filter(models.Purchase.supplier_id == supplier_id)
     query = apply_date_range(query, models.Purchase.purchase_date, from_date, to_date)
-    purchases = query.order_by(models.Purchase.purchase_date.desc(), models.Purchase.id.desc()).all()
+    query = query.order_by(models.Purchase.purchase_date.desc(), models.Purchase.id.desc())
+    if limit is not None:
+        query = query.limit(limit)
+    purchases = query.all()
     return [build_purchase_response(p) for p in purchases]
 
 

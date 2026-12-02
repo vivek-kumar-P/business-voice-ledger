@@ -90,7 +90,7 @@ export const suppliersApi = {
     );
     return created;
   },
-  update: (id, payload)  => mutate(`/suppliers/${id}`, { method: "PUT",  body: JSON.stringify(payload) }, [queryKeys.suppliers, queryKeys.dashboard.all]),
+  update: (id, payload)  => mutate(`/suppliers/${id}`, { method: "PUT",  body: JSON.stringify(payload) }, [queryKeys.suppliers, queryKeys.entries, queryKeys.purchases, queryKeys.dashboard.all]),
   remove: (id)           => mutate(`/suppliers/${id}`, { method: "DELETE" }, [queryKeys.suppliers, queryKeys.dashboard.all]),
 };
 
@@ -99,6 +99,8 @@ function buildDateQuery(params = {}) {
   const qs = new URLSearchParams();
   if (params.from) qs.set("from", params.from);
   if (params.to)   qs.set("to",   params.to);
+  if (params.supplier_id) qs.set("supplier_id", String(params.supplier_id));
+  if (params.limit) qs.set("limit", String(params.limit));
   const query = qs.toString();
   return query ? `?${query}` : "";
 }

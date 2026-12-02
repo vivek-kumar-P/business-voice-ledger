@@ -111,3 +111,45 @@ def test_partial_purchase_without_amount_paid_rejected(client):
     )
     assert res.status_code == 400
     assert "amount_paid" in res.json()["detail"]
+
+
+def test_list_purchases_filter_by_supplier_and_limit(client):
+    _, headers = register_user(client)
+    sup_a = _create_supplier(client, headers, name="Supplier A")
+    sup_b = _create_supplier(client, headers, name="Supplier B")
+    today = date.today().isoformat()
+
+    for idx in range(3):
+        res = client.post(
+            "/purchases",
+            json={
+                "supplier_id": sup_a,
+                "purchase_date": today,
+                "payment_status": "paid",
+                "items": [{"item_name": f"Item A{idx}", "quantity": 1, "unit": "pieces", "price_per_unit": 100}],
+            },
+            headers=headers,
+        )
+        assert res.status_code == 201
+
+    res_b = client.post(
+        "/purchases",
+        json={
+            "supplier_id": sup_b,
+            "purchase_date": today,
+            "payment_status": "paid",
+            "items": [{"item_name": "Item B1", "quantity": 1, "unit": "pieces", "price_per_unit": 200}],
+        },
+        headers=headers,
+    )
+    assert res_b.status_code == 201
+
+    filtered = client.get(f"/purchases?supplier_id={sup_a}", headers=headers)
+    assert filtered.status_code == 200
+    data = filtered.json()
+    assert len(data) == 3
+    assert all(p["supplier_id"] == sup_a for p in data)
+
+    limited = client.get(f"/purchases?supplier_id={sup_a}&limit=2", headers=headers)
+    assert limited.status_code == 200
+    assert len(limited.json()) == 2
