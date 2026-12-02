@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { useQuery } from "@tanstack/react-query";
 import { Camera as CameraIcon } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { scanApi, suppliersApi } from "../api/client";
 import { formatINR, formatMoney } from "../utils/format";
 import { queryKeys } from "../queryKeys";
@@ -13,6 +14,7 @@ import PurchaseForm from "./PurchaseForm";
 import SalesForm from "./SalesForm";
 
 export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
+  const navigate = useNavigate();
   const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   const [modalOpen, setModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -123,8 +125,8 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
       setMobileStage(nextType === "unclear" || res.draft?.type === "unclear" ? "unclear" : "review");
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err.message || "Could not scan bill photo. Please try again.");
-        setMobileStage("preview");
+        setError(err.message || "The bill reader is busy right now. Please try again in a minute.");
+        setMobileStage("error");
       }
     } finally {
       if (parseControllerRef.current === controller) {
@@ -142,7 +144,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
 
   async function compressImage(blob) {
     const image = await createImageBitmap(blob);
-    const maxDimension = 2000;
+    const maxDimension = 1200;
     const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(image.width * scale);
@@ -154,7 +156,7 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
       canvas.toBlob(
         (result) => result ? resolve(result) : reject(new Error("Could not compress bill photo.")),
         "image/jpeg",
-        0.82
+        0.8
       );
     });
     return new File([compressed], "bill.jpg", { type: "image/jpeg" });
@@ -306,7 +308,17 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
         >
           <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
             <h2 className="text-xl font-semibold text-slate-900">
-              {mobileStage === "source" ? "Scan bill" : mobileStage === "preview" ? "Check photo" : mobileStage === "reading" ? "Reading bill" : mobileStage === "unclear" ? "Photo unclear" : "Review bill"}
+              {mobileStage === "source"
+                ? "Scan bill"
+                : mobileStage === "preview"
+                  ? "Check photo"
+                  : mobileStage === "reading"
+                    ? "Reading bill"
+                    : mobileStage === "error"
+                      ? "Scan failed"
+                      : mobileStage === "unclear"
+                        ? "Photo unclear"
+                        : "Review bill"}
             </h2>
             <button type="button" onClick={handleDiscard} aria-label="Close scan" className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500">
               <span aria-hidden="true" className="text-2xl">×</span>
@@ -367,6 +379,42 @@ export default function ScanAssistant({ openTrigger, onSuccessBanner }) {
                 {[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-200" />)}
               </div>
               <button type="button" onClick={handleDiscard} className="mt-4 min-h-12 w-full rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Cancel</button>
+            </div>
+          )}
+
+          {mobileStage === "error" && (
+            <div className="flex flex-1 flex-col justify-center p-5">
+              <section className="space-y-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-950">
+                <p role="alert" className="text-sm font-medium">
+                  {error || "The bill reader is busy right now. Please try again in a minute."}
+                </p>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={readSelectedPhoto}
+                    className="min-h-12 w-full rounded-xl bg-indigo-600 text-sm font-semibold text-white"
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={chooseGallery}
+                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
+                  >
+                    Choose another photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDiscard();
+                      navigate("/purchases", { state: { openNew: true } });
+                    }}
+                    className="min-h-11 w-full rounded-xl text-sm font-semibold text-indigo-700"
+                  >
+                    Enter manually
+                  </button>
+                </div>
+              </section>
             </div>
           )}
 

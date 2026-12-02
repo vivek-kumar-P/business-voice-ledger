@@ -25,11 +25,23 @@ _ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 load_dotenv(dotenv_path=_ENV_PATH)
 load_dotenv()
 
-DEFAULT_GEMINI_MODEL = "gemini-3.7-flash"
-DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash"
-GEMINI_TIMEOUT_SECONDS = 60.0
+DEFAULT_GEMINI_MODELS = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+)
+DEFAULT_GEMINI_MODEL = DEFAULT_GEMINI_MODELS[0]
+DEFAULT_FALLBACK_MODEL = DEFAULT_GEMINI_MODELS[1]
+GEMINI_TIMEOUT_SECONDS = 25.0
+GEMINI_TOTAL_TIMEOUT_SECONDS = 70.0
+RETRY_BACKOFF_SECONDS = (2.0, 4.0)
+RETRYABLE_STATUS_CODES = {429, 503, 504}
+FRIENDLY_SCAN_BUSY_MESSAGE = (
+    "The bill reader is busy right now. Please try again in a minute."
+)
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB
-MAX_IMAGE_SIDE = 1600
+MAX_IMAGE_SIDE = 1200
+JPEG_QUALITY = 80
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".webp"}
 _ALLOWED_IMAGE_CONTENT_TYPES = {
     "image/jpeg",
@@ -165,18 +177,36 @@ def _get_gemini_client() -> genai.Client:
     )
 
 
+def _get_gemini_models() -> list[str]:
+    """Return ordered Gemini model chain from GEMINI_MODELS or legacy env vars."""
+    raw_chain = os.getenv("GEMINI_MODELS", "").strip()
+    if raw_chain:
+        models = [m.strip() for m in raw_chain.split(",") if m.strip()]
+        if models:
+            return list(dict.fromkeys(models))
+
+    primary = os.getenv("GEMINI_MODEL", "").strip()
+    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+    if primary or fallback:
+        models = [m for m in (primary or DEFAULT_GEMINI_MODEL, fallback or DEFAULT_FALLBACK_MODEL) if m]
+        return list(dict.fromkeys(models))
+
+    return list(DEFAULT_GEMINI_MODELS)
+
+
 def _get_gemini_model() -> str:
-    """Return the configured Gemini vision model name."""
-    return os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    """Return the primary Gemini vision model name."""
+    return _get_gemini_models()[0]
 
 
 def _get_fallback_model() -> str:
-    """Return the configured fallback Gemini vision model name."""
-    return os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
+    """Return the first fallback Gemini vision model name."""
+    models = _get_gemini_models()
+    return models[1] if len(models) > 1 else models[0]
 
 
 def _prepare_image(file: UploadFile) -> tuple[bytes, str]:
-    """Validate uploaded image (jpg/png/webp, <= 8 MB) and resize to max 1600px on longest side."""
+    """Validate uploaded image (jpg/png/webp, <= 8 MB) and resize to max 1200px on longest side."""
     ext = Path(file.filename or "").suffix.lower()
     content_type = (file.content_type or "").split(";")[0].strip().lower()
     if ext not in ALLOWED_IMAGE_EXTENSIONS and content_type not in _ALLOWED_IMAGE_CONTENT_TYPES:
@@ -209,12 +239,12 @@ def _prepare_image(file: UploadFile) -> tuple[bytes, str]:
                 img.save(out_buf, format="PNG", optimize=True)
                 mime_type = "image/png"
             elif img_format == "WEBP":
-                img.save(out_buf, format="WEBP", quality=85)
+                img.save(out_buf, format="WEBP", quality=JPEG_QUALITY)
                 mime_type = "image/webp"
             else:
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
-                img.save(out_buf, format="JPEG", quality=85)
+                img.save(out_buf, format="JPEG", quality=JPEG_QUALITY)
                 mime_type = "image/jpeg"
             return out_buf.getvalue(), mime_type
     except (UnidentifiedImageError, OSError) as exc:
@@ -235,11 +265,25 @@ def _strip_json_fences(raw_content: str) -> str:
 
 
 class _RetryableModelError(Exception):
-    """Internal marker for 429/503 errors that should trigger the fallback model."""
+    """Internal marker for 429/503/504/timeout errors that should be retried."""
 
     def __init__(self, status_code: int, message: str):
         super().__init__(message)
         self.status_code = status_code
+
+
+def _extract_error_code(exc: Exception) -> Optional[int]:
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code
+    text = str(exc).upper()
+    if "504" in text or "DEADLINE_EXCEEDED" in text:
+        return 504
+    if "503" in text or "UNAVAILABLE" in text:
+        return 503
+    if "429" in text or "RESOURCE_EXHAUSTED" in text:
+        return 429
+    return None
 
 
 def _generate_content_with_timeout(
@@ -248,9 +292,9 @@ def _generate_content_with_timeout(
     image_bytes: bytes,
     mime_type: str,
     shop_name: str,
-    allow_retryable: bool = False,
-) -> str:
-    """Call Gemini generate_content in a worker thread with a hard 60s timeout."""
+    timeout_seconds: float = GEMINI_TIMEOUT_SECONDS,
+) -> tuple[str, float]:
+    """Call Gemini generate_content in a worker thread with a hard per-attempt timeout."""
     user_prompt = (
         f"The user's own shop name is '{shop_name}'. "
         "Extract all bookkeeping data from this bill or receipt photo."
@@ -277,75 +321,59 @@ def _generate_content_with_timeout(
 
     started = time.monotonic()
     logger.info(
-        "Gemini scan started (model=%s, bytes=%d, mime=%s)",
+        "Gemini scan started (model=%s, bytes=%d, mime=%s, timeout=%.1fs)",
         model_name,
         len(image_bytes),
         mime_type,
+        timeout_seconds,
     )
     executor = ThreadPoolExecutor(max_workers=1)
     future = executor.submit(_call)
     try:
-        response = future.result(timeout=GEMINI_TIMEOUT_SECONDS)
+        response = future.result(timeout=timeout_seconds)
     except FuturesTimeoutError as exc:
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False, cancel_futures=True)
         logger.warning("Gemini scan timed out after %.2fs (model=%s)", elapsed, model_name)
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Scanning took too long, please try again",
-        ) from exc
+        raise _RetryableModelError(504, "Request timed out") from exc
     except genai_errors.ClientError as exc:
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False)
-        logger.warning("Gemini scan client error after %.2fs: %s", elapsed, exc)
-        code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-        if code == 429 and allow_retryable:
-            raise _RetryableModelError(429, str(exc)) from exc
-        if code in (401, 403):
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Gemini authentication failed: {exc}",
-            ) from exc
-        if code == 429:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Gemini rate limit exceeded: {exc}",
-            ) from exc
+        logger.warning("Gemini scan client error after %.2fs (model=%s): %s", elapsed, model_name, exc)
+        code = _extract_error_code(exc)
+        if code in RETRYABLE_STATUS_CODES:
+            raise _RetryableModelError(code, str(exc)) from exc
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Gemini API request failed: {exc}",
+            detail=FRIENDLY_SCAN_BUSY_MESSAGE,
         ) from exc
     except (genai_errors.ServerError, genai_errors.APIError) as exc:
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False)
-        logger.warning("Gemini scan API error after %.2fs: %s", elapsed, exc)
-        code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-        if code == 503 and allow_retryable:
-            raise _RetryableModelError(503, str(exc)) from exc
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Gemini API request failed: {exc}",
-        ) from exc
+        logger.warning("Gemini scan API error after %.2fs (model=%s): %s", elapsed, model_name, exc)
+        code = _extract_error_code(exc)
+        if code in RETRYABLE_STATUS_CODES:
+            raise _RetryableModelError(code, str(exc)) from exc
+        raise _RetryableModelError(503, str(exc)) from exc
     except Exception as exc:
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False)
-        logger.warning("Gemini scan unexpected error after %.2fs: %s", elapsed, exc)
+        logger.warning("Gemini scan unexpected error after %.2fs (model=%s): %s", elapsed, model_name, exc)
+        code = _extract_error_code(exc)
+        if code in RETRYABLE_STATUS_CODES:
+            raise _RetryableModelError(code, str(exc)) from exc
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Unexpected error calling Gemini API: {exc}",
+            detail=FRIENDLY_SCAN_BUSY_MESSAGE,
         ) from exc
     else:
         elapsed = time.monotonic() - started
         executor.shutdown(wait=False)
-        logger.info("Gemini scan finished in %.2fs (model=%s)", elapsed, model_name)
 
     raw_content = (getattr(response, "text", None) or "").strip()
     if not raw_content:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Gemini returned an empty response.",
-        )
-    return raw_content
+        raise _RetryableModelError(502, "Empty response from Gemini")
+    return raw_content, elapsed
 
 
 def _call_gemini_vision(
@@ -353,61 +381,73 @@ def _call_gemini_vision(
     mime_type: str,
     shop_name: str = "",
 ) -> dict[str, Any]:
-    """Send resized bill image to Gemini Vision (with fallback model on 429/503 and 1 JSON retry)."""
+    """Send resized bill image to Gemini Vision with retries (2s, 4s), model chain, and 70s cap."""
     client = _get_gemini_client()
-    primary_model = _get_gemini_model()
-    fallback_model = _get_fallback_model()
-    active_model = primary_model
+    models = _get_gemini_models()
+    overall_started = time.monotonic()
+    last_status = status.HTTP_503_SERVICE_UNAVAILABLE
 
-    last_exc: Optional[json.JSONDecodeError] = None
-    for attempt in range(2):
-        try:
-            raw_content = _generate_content_with_timeout(
-                client,
-                active_model,
-                image_bytes,
-                mime_type,
-                shop_name,
-                allow_retryable=(active_model != fallback_model),
-            )
-        except _RetryableModelError as retry_err:
-            logger.warning(
-                "Primary model %s returned %s; retrying with fallback %s",
-                active_model,
-                retry_err.status_code,
-                fallback_model,
-            )
-            active_model = fallback_model
-            raw_content = _generate_content_with_timeout(
-                client,
-                active_model,
-                image_bytes,
-                mime_type,
-                shop_name,
-                allow_retryable=False,
-            )
+    for model_name in models:
+        for attempt in range(len(RETRY_BACKOFF_SECONDS) + 1):
+            elapsed_total = time.monotonic() - overall_started
+            remaining = GEMINI_TOTAL_TIMEOUT_SECONDS - elapsed_total
+            if remaining <= 0:
+                logger.warning("Gemini scan reached total timeout cap (%.1fs)", GEMINI_TOTAL_TIMEOUT_SECONDS)
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail=FRIENDLY_SCAN_BUSY_MESSAGE,
+                )
 
-        cleaned = _strip_json_fences(raw_content)
-        try:
-            parsed = json.loads(cleaned)
-            break
-        except json.JSONDecodeError as exc:
-            last_exc = exc
-            if attempt == 0:
-                logger.warning("Gemini returned invalid JSON on attempt 1, retrying once: %s", exc)
-                continue
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Gemini returned invalid JSON: {last_exc}",
-            ) from last_exc
+            attempt_timeout = min(GEMINI_TIMEOUT_SECONDS, remaining)
+            try:
+                raw_content, attempt_elapsed = _generate_content_with_timeout(
+                    client,
+                    model_name,
+                    image_bytes,
+                    mime_type,
+                    shop_name,
+                    timeout_seconds=attempt_timeout,
+                )
+                cleaned = _strip_json_fences(raw_content)
+                parsed = json.loads(cleaned)
+                if not isinstance(parsed, dict):
+                    raise _RetryableModelError(502, "Response JSON is not an object")
+                logger.info(
+                    "Gemini scan answered (model=%s, attempt=%d, elapsed=%.2fs)",
+                    model_name,
+                    attempt + 1,
+                    attempt_elapsed,
+                )
+                return parsed
+            except _RetryableModelError as retry_err:
+                last_status = retry_err.status_code if retry_err.status_code in (503, 504) else status.HTTP_503_SERVICE_UNAVAILABLE
+                logger.warning(
+                    "Gemini scan failed (model=%s, attempt=%d, status=%s)",
+                    model_name,
+                    attempt + 1,
+                    retry_err.status_code,
+                )
+            except json.JSONDecodeError as exc:
+                last_status = status.HTTP_502_BAD_GATEWAY
+                logger.warning(
+                    "Gemini returned invalid JSON (model=%s, attempt=%d): %s",
+                    model_name,
+                    attempt + 1,
+                    exc,
+                )
 
-    if not isinstance(parsed, dict):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Gemini returned JSON that is not an object.",
-        )
+            if attempt < len(RETRY_BACKOFF_SECONDS):
+                remaining_after = GEMINI_TOTAL_TIMEOUT_SECONDS - (time.monotonic() - overall_started)
+                if remaining_after <= 0:
+                    break
+                delay = min(RETRY_BACKOFF_SECONDS[attempt], remaining_after)
+                if delay > 0:
+                    time.sleep(delay)
 
-    return parsed
+    raise HTTPException(
+        status_code=last_status if last_status in (503, 504) else status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=FRIENDLY_SCAN_BUSY_MESSAGE,
+    )
 
 
 def _cross_check_totals(

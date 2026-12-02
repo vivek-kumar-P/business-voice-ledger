@@ -31,11 +31,11 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 
 | Dashboard | Voice Entry |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Voice Entry](docs/screenshots/voice.png) |
+| ![Dashboard](docs/screenshots/mobile-dashboard.png) | ![Voice Entry](docs/screenshots/mobile-voice.png) |
 
 | Purchases | ML Forecast | Login |
 |---|---|---|
-| ![Purchases](docs/screenshots/purchases.png) | ![Forecast](docs/screenshots/forecast.png) | ![Login](docs/screenshots/login.png) |
+| ![Purchases](docs/screenshots/mobile-purchases.png) | ![Forecast](docs/screenshots/mobile-forecast.png) | ![Login](docs/screenshots/mobile-login.png) |
 
 | Mobile Home | Mobile Voice | Mobile Scan | Mobile Entries |
 |---|---|---|---|

@@ -121,8 +121,8 @@ def test_scan_purchase_bill_resizes_reuses_voice_and_crosschecks_total(client):
     assert body["doc_type"] == "purchase_bill"
     assert "Ravi Textiles" in body["raw_text"]
 
-    # Resized to max 1600px on longest side
-    assert captured_dims == [(1600, 1200)]
+    # Resized to max 1200px on longest side
+    assert captured_dims == [(1200, 900)]
 
     draft = body["draft"]
     assert draft["type"] == "purchase"
@@ -173,7 +173,8 @@ def test_scan_accepts_jfif_and_handles_timeout_504(client, monkeypatch):
     assert res_jfif.status_code == 200
 
     monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
-    with patch("app.services.scan.ThreadPoolExecutor") as mock_pool:
+    monkeypatch.setenv("GEMINI_MODELS", "model-a,model-b")
+    with patch("app.services.scan.time.sleep"), patch("app.services.scan.ThreadPoolExecutor") as mock_pool:
         mock_future = mock_pool.return_value.submit.return_value
         mock_future.result.side_effect = FuturesTimeoutError()
         res_timeout = client.post(
@@ -182,4 +183,115 @@ def test_scan_accepts_jfif_and_handles_timeout_504(client, monkeypatch):
             headers=headers,
         )
     assert res_timeout.status_code == 504
-    assert res_timeout.json()["detail"] == "Scanning took too long, please try again"
+    assert res_timeout.json()["detail"] == "The bill reader is busy right now. Please try again in a minute."
+
+
+class _FakeServerError(Exception):
+    def __init__(self, status_code: int, message: str = "overloaded"):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def test_scan_retries_on_503_and_succeeds_on_second_attempt(client, monkeypatch):
+    _, headers = register_user(client)
+    img_bytes = _make_image_bytes(fmt="JPEG")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
+    monkeypatch.setenv("GEMINI_MODELS", "gemini-3.6-flash,gemini-3.5-flash")
+
+    calls: list[str] = []
+
+    class _FakeResp:
+        text = '{"doc_type": "unclear", "raw_text": "", "confidence_notes": []}'
+
+    class _FakeModels:
+        def generate_content(self, model, contents, config):
+            calls.append(model)
+            if len(calls) == 1:
+                raise _FakeServerError(503, "503 UNAVAILABLE")
+            return _FakeResp()
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    with patch("app.services.scan._get_gemini_client", return_value=_FakeClient()), patch(
+        "app.services.scan.time.sleep"
+    ) as mock_sleep:
+        res = client.post(
+            "/scan/parse-image",
+            files={"file": ("bill.jpg", img_bytes, "image/jpeg")},
+            headers=headers,
+        )
+
+    assert res.status_code == 200, res.text
+    assert calls == ["gemini-3.6-flash", "gemini-3.6-flash"]
+    mock_sleep.assert_called_once_with(2.0)
+
+
+def test_scan_switches_model_chain_after_retries_on_504(client, monkeypatch):
+    _, headers = register_user(client)
+    img_bytes = _make_image_bytes(fmt="JPEG")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
+    monkeypatch.setenv("GEMINI_MODELS", "gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash")
+
+    calls: list[str] = []
+
+    class _FakeResp:
+        text = '{"doc_type": "unclear", "raw_text": "", "confidence_notes": []}'
+
+    class _FakeModels:
+        def generate_content(self, model, contents, config):
+            calls.append(model)
+            if model == "gemini-3.6-flash":
+                raise _FakeServerError(504, "504 DEADLINE_EXCEEDED")
+            return _FakeResp()
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    with patch("app.services.scan._get_gemini_client", return_value=_FakeClient()), patch(
+        "app.services.scan.time.sleep"
+    ) as mock_sleep:
+        res = client.post(
+            "/scan/parse-image",
+            files={"file": ("bill.jpg", img_bytes, "image/jpeg")},
+            headers=headers,
+        )
+
+    assert res.status_code == 200, res.text
+    assert calls == [
+        "gemini-3.6-flash",
+        "gemini-3.6-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+    ]
+    assert [c.args[0] for c in mock_sleep.call_args_list] == [2.0, 4.0]
+
+
+def test_scan_all_models_fail_returns_friendly_message(client, monkeypatch):
+    _, headers = register_user(client)
+    img_bytes = _make_image_bytes(fmt="JPEG")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
+    monkeypatch.setenv("GEMINI_MODELS", "gemini-3.6-flash,gemini-3.5-flash")
+
+    calls: list[str] = []
+
+    class _FakeModels:
+        def generate_content(self, model, contents, config):
+            calls.append(model)
+            raise _FakeServerError(504, "504 DEADLINE_EXCEEDED: raw internal details")
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    with patch("app.services.scan._get_gemini_client", return_value=_FakeClient()), patch(
+        "app.services.scan.time.sleep"
+    ):
+        res = client.post(
+            "/scan/parse-image",
+            files={"file": ("bill.jpg", img_bytes, "image/jpeg")},
+            headers=headers,
+        )
+
+    assert res.status_code == 504
+    assert res.json()["detail"] == "The bill reader is busy right now. Please try again in a minute."
+    assert len(calls) == 6

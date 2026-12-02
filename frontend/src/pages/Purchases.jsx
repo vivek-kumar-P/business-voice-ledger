@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router-dom";
 import { purchasesApi, suppliersApi } from "../api/client";
 import AlertBanner from "../components/AlertBanner";
 import MobileLedgerFormSheet from "../components/MobileLedgerFormSheet";
@@ -22,6 +23,8 @@ function shortDate(value) {
 }
 
 export default function Purchases() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const suppliersQuery = useQuery({ queryKey: queryKeys.suppliers, queryFn: suppliersApi.list });
   const purchasesQuery = useQuery({ queryKey: queryKeys.purchases, queryFn: purchasesApi.list });
   const suppliers = suppliersQuery.data || [];
@@ -37,6 +40,13 @@ export default function Purchases() {
     const timeout = window.setTimeout(() => setMessage(null), 3500);
     return () => window.clearTimeout(timeout);
   }, [message]);
+
+  useEffect(() => {
+    if (!location.state?.openNew) return;
+    setMobileStatus({ ready: false, reason: "Complete required fields.", billTotal: "", saving: false });
+    setMobileEntry(null);
+    navigate("/purchases", { replace: true, state: {} });
+  }, [location.state, navigate]);
 
   function handleSaved(saved, saveAnother) {
     setError(null);
