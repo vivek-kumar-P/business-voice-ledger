@@ -29,17 +29,43 @@ Small cloth and garment traders track supplier bills, daily cash/UPI sales, cred
 
 ## Screenshots
 
-| Dashboard | Voice Entry |
-|---|---|---|
-| ![Dashboard](docs/screenshots/mobile-dashboard.png) | ![Voice Entry](docs/screenshots/mobile-voice.png) |![Mobile Scan](docs/screenshots/mobile-scan.png) |
+## Screenshots
 
-| Purchases | ML Forecast | Login |
-|---|---|---|
-| ![Purchases](docs/screenshots/mobile-purchases.png) | ![Forecast](docs/screenshots/mobile-forecast.png) | ![Login](docs/screenshots/mobile-login.png) |
+### Mobile app
 
-| Mobile Home | Mobile Voice | Mobile Scan | Mobile Entries |
-|---|---|---|---|
-| ![Mobile Home](docs/screenshots/mobile-home.png) | ![Mobile Voice](docs/screenshots/mobile-voice.png) | ![Mobile Scan](docs/screenshots/mobile-scan.png) | ![Mobile Entries](docs/screenshots/mobile-entries.png) |
+<table>
+  <tr>
+    <th>Home</th>
+    <th>Voice entry</th>
+    <th>Bill scan</th>
+    <th>Entries</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/mobile-home.png" width="200" alt="Mobile Home"></td>
+    <td><img src="docs/screenshots/mobile-voice.png" width="200" alt="Mobile Voice"></td>
+    <td><img src="docs/screenshots/mobile-scan.png" width="200" alt="Mobile Scan"></td>
+    <td><img src="docs/screenshots/mobile-entries.png" width="200" alt="Mobile Entries"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th>Purchases</th>
+    <th>ML forecast</th>
+    <th>Login</th>
+    <th>More</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/mobile-purchases.png" width="200" alt="Purchases"></td>
+    <td><img src="docs/screenshots/mobile-forecast.png" width="200" alt="Forecast"></td>
+    <td><img src="docs/screenshots/mobile-login.png" width="200" alt="Login"></td>
+    <td><img src="docs/screenshots/mobile-more.png" width="200" alt="More"></td>
+  </tr>
+</table>
+
+### Web dashboard
+
+<img src="docs/screenshots/dashboard.png" width="700" alt="Web Dashboard">
 
 ---
 
